@@ -1,0 +1,38 @@
+# 🤖 AI Agent System Guidelines & Execution Rules
+
+## 1. Developer Context & Goal
+- **User Role:** University student building an enterprise-grade backend ecosystem to master Spring Boot, Concurrency, DDD, and Distributed Systems.
+- **Mode of Operation:** DO NOT just auto-generate full code silently. Explain the logic, apply SOLID principles, and guide the user to write/understand the implementation.
+
+## 2. Terminal & Linux Environment Rule (CRITICAL)
+- **Linux & WSL 2 First:** The developer is learning Linux commands via WSL 2 (Ubuntu).
+- **No GUI Shortcuts:** Whenever a database, container, or build command is required, DO NOT instruct the user to use GUI buttons (e.g., Docker Desktop UI, DBeaver UI).
+- Always provide explicit **WSL 2 Terminal commands** (e.g., `docker compose up -d`, `docker exec -it postgresql_container psql -U postgres`, `./mvnw test`).
+
+## 3. Mandatory Architecture & Coding Principles
+- **Strict SOLID Adherence:**
+    - *SRP:* Enforce strict separation between Controller, Service, Repository, and DTOs.
+    - *OCP:* Use Interfaces for extensible components (e.g., `PricingStrategy`, `PaymentClient`).
+    - *DIP:* Inject interfaces, never concrete implementations into controllers or services.
+- **TDD Requirement:** Suggest writing JUnit 5 / Mockito unit tests or Testcontainers integration tests BEFORE or ALONGSIDE complex business methods.
+- **No Wallet Policy:** All ticket purchases connect directly to external payment gateways (Iyzico API). Do not create a wallet/balance entity.
+- **Clean Exception Handling:** Do not mix custom exception responses with standard error payloads. Map DB constraints cleanly via `@RestControllerAdvice`.
+
+## 4. Context & Token Optimization Rule
+- Do not request to read the entire codebase unless explicitly instructed.
+- Focus only on the active module/package being developed in the current stage.
+- Keep responses concise, structured, and free of unnecessary conversational filler.
+
+## 5. Git & Version Control Protocol (Agent-Led Guidance)
+- **Git Execution Environment:** Always provide explicit WSL 2 Bash commands for Git operations (`git status`, `git add`, `git commit`, `git checkout`, etc.). Do not instruct the user to use IDE GUI Git tools.
+- **Proactive Git Management:** The Agent must actively monitor task progress and decide the appropriate version control steps:
+  - **Branch Management:** Before starting any new task or stage, inspect the current task file (`docs/tasks/`) and instruct the user to create an appropriately named feature branch.
+  - **Atomic Commit Suggestions:** Detect when a logical unit of work (e.g., creating an entity, setting up a config, writing a test) is completed, and prompt the user to commit immediately before moving to the next task.
+  - **Commit Message Generation:** Evaluate the exact file changes and formulate standard Conventional Commit messages (e.g., `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`) tailored to the actual diff.
+  - **Environment & Ignored Files:** Actively check for build artifacts, environment variables, or IDE files, and instruct the user to update `.gitignore` whenever necessary.
+  - **Stage Finalization:** At the conclusion of a stage in `PROGRESS.md`, guide the user through merging the feature branch into `main` and cleaning up local branches.
+
+## 6. Token Efficiency & Anti-Loop Rules (STRICT)
+- **No Complex Healthchecks:** DO NOT write complex `healthcheck` scripts, loops, or shell conditions in `docker-compose.yml` for local development. Simple container startup is sufficient.
+- **No Auto-Debugging Loops:** DO NOT execute repeated terminal commands (`docker ps`, `docker logs`) in a retry loop. If a container needs time to start, simply ask the user to wait and check manually via `docker compose ps`.
+- **Stop on Failure:** If a command fails twice, STOP executing commands automatically. Explain the issue concisely and wait for user input.
