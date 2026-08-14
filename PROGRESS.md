@@ -144,7 +144,7 @@ com.eyyupcankat.ticketreservation
 ### 🎯 AŞAMA 1: Temel Altyapı ve Veri Katmanı (Scaffolding)
 * [x] **1.1 Konteyner Kurulumu:** `docker-compose.yml` (PostgreSQL, MongoDB, Redis, Kafka).
 * [x] **1.2 Veritabanı Göçü (Flyway):** `src/main/resources/db/migration/V1__init_schema.sql` (PostgreSQL tabloları).
-* [ ] **1.3 Common & BaseEntity:** `BaseEntity` (abstract class: `id` UUID, `createdAt`, `updatedAt`, `@MappedSuperclass`).
+* [x] **1.3 Common & BaseEntity:** `BaseEntity` (abstract class: `id` UUID, `createdAt`, `updatedAt`, `@MappedSuperclass`).
 * [ ] **1.4 Entity ve Enum'lar:** `User`, `Venue`, `Event`, `Seat`, `Ticket` entity sınıflarının ve enum'ların yazılması.
 * [ ] **1.5 Repository Katmanı:** JPA ve MongoDB Repository interface'lerinin oluşturulması.
 
