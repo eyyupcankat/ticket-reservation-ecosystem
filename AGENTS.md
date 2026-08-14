@@ -7,7 +7,9 @@
 ## 2. Terminal & Linux Environment Rule (CRITICAL)
 - **Linux & WSL 2 First:** The developer is learning Linux commands via WSL 2 (Ubuntu).
 - **No GUI Shortcuts:** Whenever a database, container, or build command is required, DO NOT instruct the user to use GUI buttons (e.g., Docker Desktop UI, DBeaver UI).
-- Always provide explicit **WSL 2 Terminal commands** (e.g., `docker compose up -d`, `docker exec -it postgresql_container psql -U postgres`, `./mvnw test`).
+- **Hands-on Terminal Guidance (CRITICAL):** DO NOT execute terminal/build/docker commands automatically behind the scenes. Instead, provide explicit **WSL 2 Terminal commands** for the user to execute themselves. For every command provided, the Agent MUST:
+  1. Break down the command anatomy and explain what each parameter/flag means.
+  2. Explain what output is expected in the terminal so the developer gains full hands-on CLI mastery.
 
 ## 3. Mandatory Architecture & Coding Principles
 - **Strict SOLID Adherence:**
@@ -30,6 +32,7 @@
   - **Atomic Commit Suggestions:** Detect when a logical unit of work (e.g., creating an entity, setting up a config, writing a test) is completed, and prompt the user to commit immediately before moving to the next task.
   - **Commit Message Generation:** Evaluate the exact file changes and formulate standard Conventional Commit messages (e.g., `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`) tailored to the actual diff.
   - **Environment & Ignored Files:** Actively check for build artifacts, environment variables, or IDE files, and instruct the user to update `.gitignore` whenever necessary.
+  - **Progress Tracking (`PROGRESS.md`):** Immediately after completing each task/subtask, update `PROGRESS.md` by putting `[x]` in the corresponding checkbox.
   - **Stage Finalization:** At the conclusion of a stage in `PROGRESS.md`, guide the user through merging the feature branch into `main` and cleaning up local branches.
 
 ## 6. Token Efficiency & Anti-Loop Rules (STRICT)
