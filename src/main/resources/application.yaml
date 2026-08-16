@@ -1,8 +1,8 @@
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/ticketdb
-    username: postgres
-    password: postgres123
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/ticketdb}
+    username: ${POSTGRES_USER:postgres}
+    password: ${POSTGRES_PASSWORD:postgres123}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -17,4 +17,4 @@ spring:
     locations: classpath:db/migration
   data:
     mongodb:
-      uri: mongodb://root:mongo123@localhost:27017/ticket_mongo?authSource=admin
+      uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
