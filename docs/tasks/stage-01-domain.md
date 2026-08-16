@@ -20,7 +20,7 @@ This task covers the foundational infrastructure setup, Docker containerization,
 - **Schema to Create:**
     - `users` (id, email, password, role, is_verified, created_at, updated_at)
     - `venues` (id, name, city, address, created_at, updated_at)
-    - `events` (id, user_id, venue_id, venue_name, venue_address, name, date, event_type [JSONB], is_verified, status, created_at, updated_at)
+    - `events` (id, user_id, venue_id, venue_name, venue_address, name, date, event_details [JSONB], is_verified, status, created_at, updated_at)
     - `seats` (id, event_id, seat_code, price, status, version, created_at, updated_at)
     - `tickets` (id, user_id, seat_id, event_id, purchase_price, qr_code_hash, payment_trans_id, status, created_at, updated_at)
 

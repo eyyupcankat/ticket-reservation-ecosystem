@@ -146,7 +146,7 @@ com.eyyupcankat.ticketreservation
 * [x] **1.2 Veritabanı Göçü (Flyway):** `src/main/resources/db/migration/V1__init_schema.sql` (PostgreSQL tabloları).
 * [x] **1.3 Common & BaseEntity:** `BaseEntity` (abstract class: `id` UUID, `createdAt`, `updatedAt`, `@MappedSuperclass`).
 * [x] **1.4 Entity ve Enum'lar:** `User`, `Venue`, `Event`, `Seat`, `Ticket` entity sınıflarının ve enum'ların yazılması.
-* [ ] **1.5 Repository Katmanı:** JPA ve MongoDB Repository interface'lerinin oluşturulması.
+* [x] **1.5 Repository Katmanı:** JPA ve MongoDB Repository interface'lerinin oluşturulması.
 
 ### 🎯 AŞAMA 2: Standart CRUD, DTO, Mapper ve Hata Yönetimi
 * [ ] **2.1 DTO ve MapStruct:** Request/Response DTO'larının ve MapStruct mapper'larının yazılması.
