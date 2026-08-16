@@ -147,7 +147,7 @@ com.eyyupcankat.ticketreservation
 * [x] **1.3 Common & BaseEntity:** `BaseEntity` (abstract class: `id` UUID, `createdAt`, `updatedAt`, `@MappedSuperclass`).
 * [x] **1.4 Entity ve Enum'lar:** `User`, `Venue`, `Event`, `Seat`, `Ticket` entity sınıflarının ve enum'ların yazılması.
 * [x] **1.5 Repository Katmanı:** JPA ve MongoDB Repository interface'lerinin oluşturulması.
-* [ ] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
+* [x] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
 
 ### 🎯 AŞAMA 2: Standart CRUD, DTO, Mapper ve Hata Yönetimi
 * [ ] **2.1 DTO ve MapStruct:** Request/Response DTO'larının ve MapStruct mapper'larının yazılması.
