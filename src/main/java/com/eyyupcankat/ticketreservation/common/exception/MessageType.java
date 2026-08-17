@@ -1,0 +1,45 @@
+package com.eyyupcankat.ticketreservation.common.exception;
+
+import org.springframework.http.HttpStatus;
+
+public enum MessageType {
+
+    // 1xxx – General & Infrastructure
+    GENERAL_EXCEPTION("1000", "An unexpected error occurred. Please try again later.", HttpStatus.INTERNAL_SERVER_ERROR),
+    HOSTNAME_NOT_RESOLVED("1001", "Service host '%s' could not be resolved. Please check network configuration.", HttpStatus.INTERNAL_SERVER_ERROR),
+    DATA_INTEGRITY_VIOLATION("1002", "A data integrity constraint was violated: %s", HttpStatus.CONFLICT),
+
+    // 2xxx – User
+    USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),
+    USER_ALREADY_EXISTS("2001", "A user with %s '%s' already exists.", HttpStatus.CONFLICT),
+
+    // 3xxx – Event
+    EVENT_NOT_FOUND("3000", "Event with %s '%s' was not found.", HttpStatus.NOT_FOUND),
+    EVENT_DATE_IN_PAST("3001", "Event date '%s' is invalid because it is in the past.", HttpStatus.BAD_REQUEST),
+    EVENT_ALREADY_CANCELLED("3002", "Event with id '%s' is cancelled and cannot be modified or booked.", HttpStatus.BAD_REQUEST),
+
+    // 4xxx – Seat & Reservation
+    SEAT_NOT_FOUND("4000", "Seat with %s '%s' was not found.", HttpStatus.NOT_FOUND),
+    SEAT_ALREADY_RESERVED("4001", "Seat '%s' is already reserved or occupied.", HttpStatus.CONFLICT),
+    SEAT_NOT_ELIGIBLE_FOR_LOCK("4002", "Seat '%s' is not eligible to be locked. Current status: %s.", HttpStatus.BAD_REQUEST),
+    SEAT_LOCK_EXPIRED("4003", "The lock on seat '%s' has expired. Please try again.", HttpStatus.CONFLICT),
+    CONCURRENCY_OPTIMISTIC_LOCK("4004", "A concurrent modification conflict occurred for seat '%s'. Please retry your request.", HttpStatus.CONFLICT),
+
+    // 5xxx – Ticket & Payment
+    TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),
+    PAYMENT_FAILED("5001", "Payment processing failed for ticket '%s'. Reason: %s.", HttpStatus.BAD_REQUEST);
+
+    private final String code;
+    private final String message;
+    private final HttpStatus httpStatus;
+
+    MessageType(String code, String message, HttpStatus httpStatus) {
+        this.code = code;
+        this.message = message;
+        this.httpStatus = httpStatus;
+    }
+
+    public String getCode() { return code; }
+    public String getMessage() { return message; }
+    public HttpStatus getHttpStatus() { return httpStatus; }
+}
