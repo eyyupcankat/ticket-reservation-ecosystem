@@ -39,3 +39,8 @@
 - **No Complex Healthchecks:** DO NOT write complex `healthcheck` scripts, loops, or shell conditions in `docker-compose.yml` for local development. Simple container startup is sufficient.
 - **No Auto-Debugging Loops:** DO NOT execute repeated terminal commands (`docker ps`, `docker logs`) in a retry loop. If a container needs time to start, simply ask the user to wait and check manually via `docker compose ps`.
 - **Stop on Failure:** If a command fails twice, STOP executing commands automatically. Explain the issue concisely and wait for user input.
+
+## 7. Strict Tool Usage Rules
+- You MUST use IDE file-system tools (`write_to_file`, `replace_file_content`) to create or edit files.
+- NEVER run inline multiline python/bash/sed scripts in the terminal to modify code.
+- If a file write operation fails, stop immediately and report the error instead of attempting CLI workarounds

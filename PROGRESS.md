@@ -149,11 +149,13 @@ com.eyyupcankat.ticketreservation
 * [x] **1.5 Repository Katmanı:** JPA ve MongoDB Repository interface'lerinin oluşturulması.
 * [x] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
 
-### 🎯 AŞAMA 2: Standart CRUD, DTO, Mapper ve Hata Yönetimi
-* [ ] **2.1 DTO ve MapStruct:** Request/Response DTO'larının ve MapStruct mapper'larının yazılması.
-* [ ] **2.2 Standart Servis ve Controller Katmanı:** `EventController`, `VenueController`, `SeatController`, `TicketController` üzerinden temel HTTP (GET, POST, PUT) uçlarının yazılması.
-* [ ] **2.3 Global Exception Handler:** `@RestControllerAdvice` altında `GlobalExceptionHandler` ve `ApiError` yapısının kurulması (DB constraint ve validation hataları temiz şemaya dönüştürülecek).
-* [ ] **2.4 Swagger / OpenAPI:** API uçlarının dokümante edilmesi.
+### 🎯 AŞAMA 2: Ortak Altyapı, Standart CRUD, DTO, Mapper, Hata Yönetimi ve TDD
+* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı:** `MessageType`, `BaseException`, `ApiError`, `GlobalExceptionHandler` ve `GlobalResponseHandler` sınıflarının kurulması.
+* [ ] **2.2 DTO, Validation ve MapStruct:** Request/Response DTO'larının Jakarta validation ile yazılması ve MapStruct mapper'larının tanımlanması.
+* [ ] **2.3 Repository Katmanı:** Spring Data JPA arayüzlerinin ve özel sorguların (JPQL/Derived) tanımlanması.
+* [ ] **2.4 Servis Katmanı ve TDD (Unit Tests):** Servis iş mantıklarının kurulması ve JUnit 5 + Mockito unit testlerinin yazılması.
+* [ ] **2.5 REST Controller Katmanı:** Temiz uç noktaların (`User`, `Event`, `Seat`, `Ticket`) tanımlanması.
+* [ ] **2.6 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile API uçlarının belgelenmesi.
 
 ### 🎯 AŞAMA 3: Güvenlik ve Rol Yönetimi (Security & RBAC)
 * [ ] **3.1 Spring Security & JWT:** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu.
