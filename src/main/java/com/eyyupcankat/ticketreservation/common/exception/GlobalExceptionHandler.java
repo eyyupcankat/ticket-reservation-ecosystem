@@ -1,0 +1,187 @@
+package com.eyyupcankat.ticketreservation.common.exception;
+
+import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Slf4j
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    private static final String HOST_NAME;
+
+    static {
+        String host;
+        try {
+            host = InetAddress.getLocalHost().getHostName();
+        } catch (UnknownHostException e) {
+            host = "UNKNOWN";
+        }
+        HOST_NAME = host;
+    }
+
+    @ExceptionHandler(BaseException.class)
+    public ResponseEntity<ApiError<String>> handleBaseException(BaseException ex, HttpServletRequest request) {
+        MessageType messageType = ex.getMessageType();
+        log.warn("Business exception [{}] on path [{}]: {}", messageType.name(), request.getRequestURI(),
+                ex.getMessage());
+
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                ex.getErrorMessage().getFormattedMessage(),
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiError<Map<String, List<String>>>> handleValidationException(
+            MethodArgumentNotValidException ex, HttpServletRequest request) {
+
+        Map<String, List<String>> validationErrors = new HashMap<>();
+        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
+            validationErrors
+                    .computeIfAbsent(fieldError.getField(), k -> new ArrayList<>())
+                    .add(fieldError.getDefaultMessage());
+        }
+
+        log.warn("Validation failed on path [{}]: {}", request.getRequestURI(), validationErrors);
+
+        ApiError<Map<String, List<String>>> error = buildApiError(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.name(),
+                validationErrors,
+                request.getRequestURI());
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError<String>> handleHttpMessageNotReadableException(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+
+        String detailMessage = "Malformed JSON request";
+        Throwable cause = ex.getCause();
+
+        if (cause instanceof InvalidFormatException ife) {
+            String fieldPath = ife.getPath().isEmpty() ? "unknown"
+                    : String.valueOf(ife.getPath().get(0).getFieldName());
+            detailMessage = String.format("Invalid value '%s' for field '%s'. Expected target type: %s",
+                    ife.getValue(), fieldPath, ife.getTargetType().getSimpleName());
+        } else if (cause instanceof MismatchedInputException mie) {
+            String fieldPath = mie.getPath().isEmpty() ? "unknown"
+                    : String.valueOf(mie.getPath().get(0).getFieldName());
+            detailMessage = String.format("Mismatched input for field '%s'. Expected target type: %s",
+                    fieldPath, mie.getTargetType().getSimpleName());
+        }
+
+        log.warn("Malformed JSON on path [{}]: {}", request.getRequestURI(), detailMessage);
+
+        ApiError<String> error = buildApiError(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.name(),
+                detailMessage,
+                request.getRequestURI());
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError<String>> handleDataIntegrityViolationException(
+            DataIntegrityViolationException ex, HttpServletRequest request) {
+
+        MessageType messageType = MessageType.DATA_INTEGRITY_VIOLATION;
+        String specificCause = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage()
+                : ex.getMessage();
+        String message = String.format(messageType.getMessage(), specificCause);
+
+        log.warn("Data integrity violation on path [{}]: {}", request.getRequestURI(), specificCause);
+
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                message,
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ApiError<String>> handleOptimisticLockException(
+            ObjectOptimisticLockingFailureException ex, HttpServletRequest request) {
+
+        MessageType messageType = MessageType.CONCURRENCY_OPTIMISTIC_LOCK;
+        String resourceName = ex.getPersistentClassName() != null ? ex.getPersistentClassName() : "resource";
+        String message = String.format(messageType.getMessage(), resourceName);
+
+        log.warn("Optimistic lock conflict on path [{}] for entity [{}]: {}", request.getRequestURI(), resourceName,
+                ex.getMessage());
+
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                message,
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiError<String>> handleTypeMismatchException(
+            MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+
+        String requiredType = ex.getRequiredType() != null ? ex.getRequiredType().getSimpleName() : "unknown";
+        String message = String.format("Parameter '%s' should be of type '%s'", ex.getName(), requiredType);
+
+        log.warn("Type mismatch on path [{}]: {}", request.getRequestURI(), message);
+
+        ApiError<String> error = buildApiError(
+                HttpStatus.BAD_REQUEST.value(),
+                HttpStatus.BAD_REQUEST.name(),
+                message,
+                request.getRequestURI());
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError<String>> handleGeneralException(
+            Exception ex, HttpServletRequest request) {
+
+        log.error("Unhandled exception of type [{}] on path [{}]: {}",
+                ex.getClass().getName(), request.getRequestURI(), ex.getMessage(), ex);
+
+        MessageType messageType = MessageType.GENERAL_EXCEPTION;
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                messageType.getMessage(),
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    private <T> ApiError<T> buildApiError(Integer status, String errorCode, T message, String path) {
+        return ApiError.<T>builder()
+                .status(status)
+                .errorCode(errorCode)
+                .message(message)
+                .path(path)
+                .timestamp(LocalDateTime.now())
+                .hostName(HOST_NAME)
+                .build();
+    }
+}
