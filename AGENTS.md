@@ -16,7 +16,9 @@
     - *SRP:* Enforce strict separation between Controller, Service, Repository, and DTOs.
     - *OCP:* Use Interfaces for extensible components (e.g., `PricingStrategy`, `PaymentClient`).
     - *DIP:* Inject interfaces, never concrete implementations into controllers or services.
-- **TDD Requirement:** Suggest writing JUnit 5 / Mockito unit tests or Testcontainers integration tests BEFORE or ALONGSIDE complex business methods.
+- **Strict TDD & Definition of Done (CRITICAL):**
+    - Every newly created feature, infrastructure component (e.g., Exception/Response handlers), service, mapper, or controller MUST have its corresponding unit/slice test written before the subtask is marked complete.
+    - A subtask CANNOT be checked off in `PROGRESS.md` or proposed for commit until its tests are implemented and `./mvnw test` passes with 0 errors.
 - **No Wallet Policy:** All ticket purchases connect directly to external payment gateways (Iyzico API). Do not create a wallet/balance entity.
 - **Clean Exception Handling:** Do not mix custom exception responses with standard error payloads. Map DB constraints cleanly via `@RestControllerAdvice`.
 

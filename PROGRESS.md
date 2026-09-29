@@ -150,34 +150,34 @@ com.eyyupcankat.ticketreservation
 * [x] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
 
 ### 🎯 AŞAMA 2: Ortak Altyapı, Standart CRUD, DTO, Mapper, Hata Yönetimi ve TDD
-* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı:** `MessageType`, `BaseException`, `ApiError`, `GlobalExceptionHandler` ve `GlobalResponseHandler` sınıflarının kurulması.
-* [ ] **2.2 DTO, Validation ve MapStruct:** Request/Response DTO'larının Jakarta validation ile yazılması ve MapStruct mapper'larının tanımlanması.
-* [ ] **2.3 Repository Katmanı:** Spring Data JPA arayüzlerinin ve özel sorguların (JPQL/Derived) tanımlanması.
+* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı (ve Testleri):** `MessageType`, `BaseException`, `ApiError`, `GlobalExceptionHandler`, `GlobalResponseHandler` sınıflarının kurulması ve MockMvc/Unit testlerinin yazılması.
+* [ ] **2.2 DTO, Validation ve MapStruct (ve Mapper Testleri):** Request/Response DTO'larının Jakarta validation ile yazılması, MapStruct mapper'larının tanımlanması ve test edilmesi.
+* [ ] **2.3 Repository Katmanı (ve DataJpa Testleri):** Spring Data JPA arayüzlerinin ve özel sorguların (JPQL/Derived) tanımlanıp test edilmesi.
 * [ ] **2.4 Servis Katmanı ve TDD (Unit Tests):** Servis iş mantıklarının kurulması ve JUnit 5 + Mockito unit testlerinin yazılması.
-* [ ] **2.5 REST Controller Katmanı:** Temiz uç noktaların (`User`, `Event`, `Seat`, `Ticket`) tanımlanması.
+* [ ] **2.5 REST Controller Katmanı (ve MockMvc Testleri):** Temiz uç noktaların (`User`, `Event`, `Seat`, `Ticket`) tanımlanıp MockMvc ile test edilmesi.
 * [ ] **2.6 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile API uçlarının belgelenmesi.
 
 ### 🎯 AŞAMA 3: Güvenlik ve Rol Yönetimi (Security & RBAC)
-* [ ] **3.1 Spring Security & JWT:** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu.
-* [ ] **3.2 Rol Bazlı Erişim (RBAC):** `USER`, `ORGANIZER`, `ADMIN` rollerinin ve `@PreAuthorize` anotasyonlarının eklenmesi.
-* [ ] **3.3 Doğrulama (Verify) Akışları:** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanması.
+* [ ] **3.1 Spring Security & JWT (ve Auth Testleri):** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu ve token generation/validation/filter birim testlerinin yazılması.
+* [ ] **3.2 Rol Bazlı Erişim (RBAC ve 403 Testleri):** `USER`, `ORGANIZER`, `ADMIN` rolleri ve `@PreAuthorize` anotasyonlarının eklenip `@WithMockUser` ile 401/403 yetki testlerinin yazılması.
+* [ ] **3.3 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
 
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
-* [ ] **4.1 State Pattern:** Koltuk durum geçişlerinin (`AVAILABLE`, `LOCKED`, `SOLD`) State kalıbı ile kurgulanması.
-* [ ] **4.2 Strategy Pattern (Dinamik Fiyatlandırma):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` fiyat hesaplamalarının yapılması.
-* [ ] **4.3 JSONB Entegrasyonu:** PostgreSQL `event_type` sütunu için Jackson konfigürasyonlarının yapılması.
+* [ ] **4.1 State Pattern (ve Durum Geçiş Testleri):** Koltuk durum geçişlerinin (`AVAILABLE`, `LOCKED`, `SOLD`) State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması.
+* [ ] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
+* [ ] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
 
 ### 🎯 AŞAMA 5: Yüksek Eşzamanlılık (High Concurrency) ve Redis Distributed Lock
-* [ ] **5.1 Redisson Entegrasyonu:** `RedissonClient` konfigürasyonu ve `DistributedLockService` yazılması.
-* [ ] **5.2 Redis TTL & Kilit Mekanizması:** Ödeme ekranında koltuğun 10 dakikalığına `LOCKED` yapılması ve Redis TTL süresi bitince otomatik açılması.
-* [ ] **5.3 Optimistic Locking:** `@Version` anotasyonu ile çakışan isteklerin yakalanması.
+* [ ] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
+* [ ] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
+* [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Kafka, Saga & Resilience4j)
-* [ ] **6.1 İyzico Ödeme & Resilience4j:** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi.
-* [ ] **6.2 Saga Orchestrator:** Koltuk kitleme $\rightarrow$ Ödeme alma $\rightarrow$ Bilet üretme adımlarının ve hata durumundaki telafi edici (Rollback) adımların kurgulanması.
-* [ ] **6.3 Kafka Pipeline:** `TicketPurchasedEvent` ile asenkron PDF bilet ve mail gönderimi.
-* [ ] **6.4 GraphQL Katmanı:** Salon haritalarını over-fetching olmadan çekmek için GraphQL uçlarının açılması.
+* [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.
+* [ ] **6.2 Saga Orchestrator (ve Telafi/Rollback Testleri):** Koltuk kilitleme $\rightarrow$ Ödeme $\rightarrow$ Bilet akışının ve hata durumundaki kompanzasyon (Rollback) adımlarının test edilmesi.
+* [ ] **6.3 Kafka Pipeline (ve EmbeddedKafka Testleri):** `TicketPurchasedEvent` asenkron PDF ve bildirim akışının `EmbeddedKafka` ile entegrasyon testlerinin yazılması.
+* [ ] **6.4 GraphQL Katmanı (ve Query Testleri):** Salon krokisi için GraphQL şeması ve resolver uçlarının yazılıp test edilmesi.
 
 ### 🎯 AŞAMA 7: Testler ve Gözlemlenebilirlik (Testing & Observability)
-* [ ] **7.1 Unit & Integration Testleri (Testcontainers):** Gerçek Docker konteynerleri (PostgreSQL, Redis, Kafka) üzerinde 10.000 eşzamanlı istek kilit testlerinin yazılması.
-* [ ] **7.2 Actuator & Prometheus:** Performans metriklerinin izlenmesi.
+* [ ] **7.1 Uçtan Uca Entegrasyon Testleri (Testcontainers):** Gerçek Docker konteynerleri (PostgreSQL, Redis, Kafka) üzerinde 10.000 eşzamanlı istek kilit ve sipariş testlerinin yazılması.
+* [ ] **7.2 Actuator & Prometheus Metrik Doğrulaması:** Performans metriklerinin ve sağlık uçlarının (`/actuator/health`, `/actuator/prometheus`) doğrulanması.
