@@ -2,33 +2,39 @@
 
 ## 1. Proje Paket Yapısı (DDD / Bounded Context Approach)
 
+```text
 com.eyyupcankat.ticketreservation
 ├── common
 │   ├── entity (BaseEntity, Auditable)
-│   ├── exception (GlobalExceptionHandler, ApiError, BusinessException)
-│   └── config (SwaggerConfig, JacksonConfig, SecurityConfig, RedisConfig, KafkaConfig)
+│   ├── exception (GlobalExceptionHandler, ApiError, BaseException, MessageType, ErrorMessage)
+│   ├── response (ControllerResponse, GlobalResponseHandler, PageResponse)
+│   ├── idempotency (annotation: @Idempotent, aspect: IdempotencyAspect)
+│   ├── ratelimit (RateLimitFilter, TierBasedRateLimiter)
+│   ├── auditing (AuditorAwareImpl)
+│   └── config (SwaggerConfig, JacksonConfig, SecurityConfig, RedisConfig, KafkaConfig, RedissonConfig)
 ├── user
 │   ├── entity (User)
 │   ├── enums (Role)
 │   ├── repository (UserRepository)
-│   ├── dto (UserRequestDto, UserResponseDto)
+│   ├── dto (UserCreateRequestDto, UserResponseDto)
 │   ├── mapper (UserMapper)
 │   ├── service (UserService, UserServiceImpl)
 │   └── controller (UserController)
 ├── venue
 │   ├── entity (Venue, MongoVenueSeatMap)
 │   ├── repository (VenueRepository, MongoVenueMapRepository)
-│   ├── dto (VenueDto)
+│   ├── dto (VenueCreateRequestDto, VenueResponseDto)
 │   ├── mapper (VenueMapper)
-│   ├── service (VenueService)
-│   └── controller (VenueController)
+│   ├── service (VenueService, VenueServiceImpl, VenueSeatMapService)
+│   └── controller (VenueController, VenueSeatMapController)
 ├── event
 │   ├── entity (Event)
 │   ├── enums (EventStatus, EventType)
 │   ├── repository (EventRepository)
+│   ├── specification (EventSpecification)
 │   ├── dto (EventCreateRequestDto, EventResponseDto)
 │   ├── mapper (EventMapper)
-│   ├── service (EventService)
+│   ├── service (EventService, EventServiceImpl)
 │   └── controller (EventController)
 ├── seat
 │   ├── entity (Seat)
@@ -37,24 +43,29 @@ com.eyyupcankat.ticketreservation
 │   ├── repository (SeatRepository)
 │   ├── dto (SeatResponseDto)
 │   ├── mapper (SeatMapper)
-│   ├── service (SeatService)
+│   ├── service (SeatService, SeatServiceImpl, SeatGenerationService)
 │   └── controller (SeatController)
 ├── ticket
-│   ├── entity (Ticket)
-│   ├── enums (TicketStatus)
-│   ├── repository (TicketRepository)
+│   ├── entity (Ticket, OutboxEvent)
+│   ├── enums (TicketStatus, OutboxStatus)
+│   ├── repository (TicketRepository, OutboxEventRepository)
 │   ├── dto (TicketPurchaseRequestDto, TicketResponseDto, RefundRequestDto)
 │   ├── mapper (TicketMapper)
-│   ├── service (TicketService, OrderSagaOrchestrator)
+│   ├── service (TicketService, TicketServiceImpl, OrderSagaOrchestrator, OutboxPublisherService)
 │   └── controller (TicketController)
 ├── pricing
 │   └── strategy (PricingStrategy, StandardPricingStrategy, EarlyBirdPricingStrategy, DemandSurgePricingStrategy)
 ├── payment
 │   ├── client (IyzicoPaymentClient)
 │   └── service (PaymentService)
-└── notification
-    └── kafka (KafkaEventProducerService, NotificationConsumerService)
-
+├── notification
+│   ├── qrcode (QrCodeGeneratorService)
+│   ├── pdf (PdfTicketGeneratorService)
+│   └── kafka (KafkaEventProducerService, NotificationConsumerService, DeadLetterConsumerService)
+└── graphql
+    ├── resolver (VenueSeatMapGraphQLResolver)
+    └── schema (schema.graphqls)
+```
 
 ---
 
@@ -62,14 +73,23 @@ com.eyyupcankat.ticketreservation
 
 ### A. RDBMS (PostgreSQL) - İlişkisel Şema
 
+**Tüm tablolarda `BaseEntity` ortak kolonları:**
+- `id` (UUID - Primary Key)
+- `created_at` (TIMESTAMP NOT NULL)
+- `updated_at` (TIMESTAMP NOT NULL)
+- `created_by` (VARCHAR(255) - Email veya "SYSTEM")
+- `last_modified_by` (VARCHAR(255) - Email veya "SYSTEM")
+- `is_deleted` (BOOLEAN DEFAULT FALSE NOT NULL - Soft Delete)
+
 **USERS Tablosu**
 | Kolon | Veri Tipi | Açıklama / Kısıtlama |
 | :--- | :--- | :--- |
 | `id` | UUID | Primary Key |
 | `email` | VARCHAR(255) | Unique, Not Null |
-| `password` | VARCHAR(255) | Hashed |
+| `password` | VARCHAR(255) | Hashed (BCrypt) |
 | `role` | ENUM | USER, ORGANIZER, ADMIN |
 | `is_verified` | BOOLEAN | Organizatör onay durumu |
+| `is_deleted` | BOOLEAN | Soft Delete bayrağı |
 
 **VENUES Tablosu**
 | Kolon | Veri Tipi | Açıklama / Kısıtlama |
@@ -78,6 +98,7 @@ com.eyyupcankat.ticketreservation
 | `name` | VARCHAR(255) | Sabit mekan adı (Örn: Zorlu PSM) |
 | `city` | VARCHAR(100) | Şehir |
 | `address` | TEXT | Açık adres |
+| `is_deleted` | BOOLEAN | Soft Delete bayrağı |
 
 **EVENTS Tablosu**
 | Kolon | Veri Tipi | Açıklama / Kısıtlama |
@@ -92,6 +113,7 @@ com.eyyupcankat.ticketreservation
 | `event_type` | JSONB | Dinamik detaylar (Sanatçı, Takımlar vb.) |
 | `is_verified` | BOOLEAN | Admin onaylı etkinlik rozeti |
 | `status` | ENUM | DRAFT, PUBLISHED, CANCELLED |
+| `is_deleted` | BOOLEAN | Soft Delete bayrağı |
 
 **SEATS Tablosu**
 | Kolon | Veri Tipi | Açıklama / Kısıtlama |
@@ -115,12 +137,25 @@ com.eyyupcankat.ticketreservation
 | `payment_trans_id` | VARCHAR(255) | İyzico'dan dönen dekont/işlem id |
 | `status` | ENUM | PENDING, COMPLETED, REFUND_PENDING, REFUNDED, REFUND_FAILED |
 
+**OUTBOX_EVENTS Tablosu (Transactional Outbox Pattern)**
+| Kolon | Veri Tipi | Açıklama / Kısıtlama |
+| :--- | :--- | :--- |
+| `id` | UUID | Primary Key |
+| `aggregate_type` | VARCHAR(50) | Örn: "TICKET", "PAYMENT" |
+| `aggregate_id` | UUID | İlgili entity ID |
+| `event_type` | VARCHAR(100) | Örn: "TicketPurchasedEvent" |
+| `payload_json` | TEXT | Kafka mesaj içeriği (JSON) |
+| `status` | ENUM | PENDING, SENT, FAILED |
+| `created_at` | TIMESTAMP | Olay oluşma zamanı |
+
 ### B. NoSQL (MongoDB)
 - **`venue_seat_maps` Collection:** 50.000 koltuklu devasa salon krokileri (`_id`, `venue_id`, `layout_json`).
 
 ### C. In-Memory Store (Redis)
-- **Distributed Lock Key:** `lock:seat:{seat_id}` (Redisson ile aynı koltuğa eşzamanlı 10.000 isteği engelleme).
+- **Distributed Lock Key:** `lock:seat:{seat_id}` (Redisson ile aynı koltuğa eşzamanlı istekleri engelleme).
 - **Hold Lock Key:** `hold:seat:{seat_id}` (TTL: 600 sn - Ödeme ekranındaki 10 dakikalık geçici kilit).
+- **Idempotency Key:** `idempotency:{key}` (TTL: 120 sn - Çift çekim ve mükerrer istek engelleme).
+- **Rate Limit Keys:** `ratelimit:{tier}:{ip_or_user}` (Token Bucket kota takibi).
 
 ---
 
@@ -128,14 +163,17 @@ com.eyyupcankat.ticketreservation
 *Eğer aşağıdaki konular atlanarak doğrudan standart kod yazımına geçilirse, geliştirme durdurulacak ve bu listeye dönülecektir.*
 
 - [ ] **Test-Driven Development (TDD) Zorunluluğu:** Testler koddan sonra yazılmayacak. Servis iş kuralları ve Controller uçları yazılmadan önce, özellikle "Aynı koltuğa çift tıklama" gibi kritik senaryoların Unit ve Integration testleri önceden yazılıp kırmızıdan yeşile (Red-Green) geçirilecek.
-- [ ] **Özelleştirilmiş Hata Yönetimi (Exception Handler) Çatışması:** Custom yazdığımız error metotlarının yapısıyla, standart ApiError response objeleri arasındaki o yapısal çakışma (conflict) es geçilmeyecek. Veritabanı constraint hataları dahil tüm exception'lar tek bir global standartta istemciye dönülecek.
+- [ ] **Özelleştirilmiş Hata Yönetimi (Exception Handler) Çatışması:** Custom error metotları ile standart ApiError response objeleri arasındaki yapısal çakışma es geçilmeyecek. Veritabanı constraint hataları dahil tüm exception'lar tek bir global standartta (`ApiError<T>`) istemciye dönülecek.
 - [ ] **Race Condition / Optimistic Locking:** `seats` tablosundaki `@Version` anotasyonu süs olarak kalmayacak. Aynı anda iki kişinin aynı koltuğu almaya çalıştığı senaryo (OptimisticLockException) bilinçli olarak tetiklenip, servis katmanında yakalanacak.
-- [ ] **DDD İzolasyonu ve Mikroservis Vizyonu:** Klasörler (ticketing, payment vs.) birbirinin içine girmeyecek. Sistem, ileride "bu projeyi monolith'ten mikroservislere bölüyoruz" denildiğinde en az acı verecek şekilde, sınırları (Bounded Context) kesin çizilmiş olarak kodlanacak.
-- [ ] **Doğrudan Dış Ödeme (İyzico) Akışı:** Cüzdan (Wallet) yapısı kullanılmayacak. Biletin satılması işlemi doğrudan 3. parti ödeme servisinin HTTP cevaplarına bağlanacak ve dönen dekont numarası (`payment_transaction_id`) veritabanına işlenecek.
-- [ ] **10 Dakika Kilit Kuralı:** Kullanıcı ödeme sayfasına gittiğinde koltuk `LOCKED` statüsüne geçecek. Bu kilitleri 10 dakika sonra geri açacak asenkron mekanizma (İlk etapta `@Scheduled`, sonrasında apache kafka) kesinlikle kurgulanacak.
+- [ ] **DDD İzolasyonu ve Mikroservis Vizyonu:** Klasörler (ticketing, payment vs.) birbirinin içine girmeyecek. Sınırlar (Bounded Context) kesin çizilmiş olarak kodlanacak.
+- [ ] **Doğrudan Dış Ödeme (İyzico) Akışı:** Cüzdan (Wallet) yapısı kullanılmayacak. Bilet satışı doğrudan dış ödeme servisinin HTTP cevaplarına bağlanacak ve dönen dekont numarası veritabanına işlenecek.
+- [ ] **10 Dakika Kilit Kuralı:** Kullanıcı ödeme sayfasına gittiğinde koltuk `LOCKED` statüsüne geçecek. Bu kilitleri 10 dakika sonra geri açacak asenkron mekanizma kesinlikle kurgulanacak.
 - [ ] **Asenkron İade (Refund) Süreci:** İade butonuna basıldığında bilet sadece statü değiştirmeyecek (`REFUND_PENDING`). Arka planda ödeme servisiyle konuşup sonucu statüye yansıtacak asenkron akış tasarlanacak.
-- [ ] **JSONB Kullanımı:** PostgreSQL'deki `event_type` sütunu için klasik kolonlar açmak yerine JSONB kullanılarak dinamik veri (konser sanatçısı vs. maç takımları) tutma pratiği yapılacak.
-- [ ] **Rol Bazlı Erişim (RBAC) ve Onay Mekanizması:** Güvenlik sadece login olmakla sınırlı kalmayacak. `is_verified` bayrağı kullanılarak onaylı olmayan organizatörlerin etkinliklerinin listelenmemesi ve sadece Admin yetkisinin onay verebilmesi kodlanacak.
+- [ ] **AOP Tabanlı Idempotency:** Ödeme (`/purchase`) ve iade (`/refund`) uçlarında çift tıklama ve ağ kesintisi kaynaklı mükerrer bilet/çekim riskleri `@Idempotent` + Redis ile tamamen önlenecek.
+- [ ] **Transactional Outbox & Dual-Write Güvenliği:** DB commit olup Kafka çöktüğünde mesaj kaybını önlemek için doğrudan Kafka çağrısı yerine Outbox tablosu + Scheduler Poller mimarisi uygulanacak.
+- [ ] **Toplu Koltuk Üretimi (Batch Insert):** 50.000 koltuk JPA ile tek tek `save()` edilmeyecek; `JdbcTemplate.batchUpdate()` ile optimize SQL batch'i olarak basılacak.
+- [ ] **JPA Auditing (Email Bazlı):** Kayıtların kim tarafından oluşturulduğu/değiştirildiği `AuditorAware<String>` ile kullanıcı emaili olarak tutulacak.
+- [ ] **Soft Delete Politikası:** Silme işlemlerinde FK bütünlüğünü korumak adına `@SQLDelete` ve `@SQLRestriction` ile mantıksal silme uygulanacak.
 
 ---
 
@@ -150,34 +188,48 @@ com.eyyupcankat.ticketreservation
 * [x] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
 
 ### 🎯 AŞAMA 2: Ortak Altyapı, Standart CRUD, DTO, Mapper, Hata Yönetimi ve TDD
-* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı (ve Testleri):** `MessageType`, `BaseException`, `ApiError`, `GlobalExceptionHandler`, `GlobalResponseHandler` sınıflarının kurulması ve MockMvc/Unit testlerinin yazılması.
-* [ ] **2.2 DTO, Validation ve MapStruct (ve Mapper Testleri):** Request/Response DTO'larının Jakarta validation ile yazılması, MapStruct mapper'larının tanımlanması ve test edilmesi.
-* [ ] **2.3 Repository Katmanı (ve DataJpa Testleri):** Spring Data JPA arayüzlerinin ve özel sorguların (JPQL/Derived) tanımlanıp test edilmesi.
-* [ ] **2.4 Servis Katmanı ve TDD (Unit Tests):** Servis iş mantıklarının kurulması ve JUnit 5 + Mockito unit testlerinin yazılması.
-* [ ] **2.5 REST Controller Katmanı (ve MockMvc Testleri):** Temiz uç noktaların (`User`, `Event`, `Seat`, `Ticket`) tanımlanıp MockMvc ile test edilmesi.
-* [ ] **2.6 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile API uçlarının belgelenmesi.
+* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı (ve Testleri):** `MessageType`, `ErrorMessage`, `BaseException`, `ApiError`, `GlobalExceptionHandler`, `GlobalResponseHandler`, `PageResponse<T>` sınıflarının kurulması ve MockMvc/Unit testlerinin yazılması.
+* [ ] **2.2 Flyway V3 DB Göçü & Soft Delete / Outbox Şeması:** `V3__add_audit_soft_delete_and_outbox.sql` ile `users`, `venues`, `events`, `seats`, `tickets` tablolarına `created_by`, `last_modified_by`, `is_deleted` kolonlarının eklenmesi ve `outbox_events` tablosunun açılması.
+* [ ] **2.3 BaseEntity ve Entity Güncellemeleri:** `BaseEntity`'ye `isDeleted`, `createdBy`, `lastModifiedBy` alanlarının eklenmesi; entity'lere Hibernate 6 `@SQLDelete` ve `@SQLRestriction("is_deleted = false")` anotasyonlarının eklenmesi ve `OutboxEvent` entity/enum'ının yazılması.
+* [ ] **2.4 DTO, Validation ve MapStruct (ve Mapper Testleri):** `User`, `Venue`, `Event`, `Seat`, `Ticket` için Request/Response DTO'larının Jakarta validation (`@NotBlank`, `@Email`, `@Future` vb.) ile yazılması, MapStruct mapper'larının (`UserMapper`, `VenueMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması ve null-safety testlerinin yapılması.
+* [ ] **2.5 Repository Katmanı (ve DataJpa Testleri):** Spring Data JPA arayüzlerinin (`UserRepository`, `VenueRepository`, `EventRepository`, `SeatRepository`, `TicketRepository`, `OutboxEventRepository`) ve özel sorguların (JPQL/Derived) tanımlanıp `@DataJpaTest` ile test edilmesi.
+* [ ] **2.6 Servis Katmanı ve TDD (Unit Tests):** `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService` iş mantıklarının kurulması ve JUnit 5 + Mockito unit testlerinin yazılması.
+* [ ] **2.7 REST Controller Katmanı (ve MockMvc Testleri):** `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets` uçlarının yazılması ve `@WebMvcTest` ile test edilmesi.
+* [ ] **2.8 MongoDB Salon Krokisi Servis Katmanı:** `MongoVenueSeatMap` dökümanı, `MongoVenueMapRepository` ve `VenueSeatMapService` ile 50.000 koltuklu JSON salon krokilerinin kaydedilmesi ve getirilmesi uçları (`/api/v1/venues/{id}/seat-map`) ve testleri.
+* [ ] **2.9 Toplu Koltuk Üretimi (Bulk Seat Generation):** `SeatGenerationService` ile `JdbcTemplate.batchUpdate()` kullanılarak 50.000 koltuğun optimize SQL batch ile veritabanına basılması ve performans/bütünlük testi.
+* [ ] **2.10 Sayfalama ve Dinamik Filtreleme (Specification):** `EventSpecification` (tarih, şehir, kategori, durum, onay rozeti dinamik filtreleri) ile sayfalanmış (`PageResponse<EventResponseDto>`) `/api/v1/events` endpoint testi.
+* [ ] **2.11 Geliştirme Verisi Tohumlama (DataInitializer):** `DataInitializer` (`@Profile("dev")` `CommandLineRunner`) ile 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 konser verisinin otomatik tohumlanması.
+* [ ] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.
 
-### 🎯 AŞAMA 3: Güvenlik ve Rol Yönetimi (Security & RBAC)
+### 🎯 AŞAMA 3: Güvenlik, Denetim ve Rol Yönetimi (Security, RBAC & Auditing)
 * [ ] **3.1 Spring Security & JWT (ve Auth Testleri):** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu ve token generation/validation/filter birim testlerinin yazılması.
 * [ ] **3.2 Rol Bazlı Erişim (RBAC ve 403 Testleri):** `USER`, `ORGANIZER`, `ADMIN` rolleri ve `@PreAuthorize` anotasyonlarının eklenip `@WithMockUser` ile 401/403 yetki testlerinin yazılması.
 * [ ] **3.3 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
+* [ ] **3.4 JPA Auditing (`AuditorAware` & Email):** `AuditorAwareImpl` ile o anki giriş yapmış kullanıcının email adresinin `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılmasının test edilmesi.
+* [ ] **3.5 CORS ve Web Güvenlik Başlıkları:** `CorsConfigurationSource` ve Security Headers (`CSP`, `HSTS`, `Frame-Options`) ayarlarının yapılması.
 
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
 * [ ] **4.1 State Pattern (ve Durum Geçiş Testleri):** Koltuk durum geçişlerinin (`AVAILABLE`, `LOCKED`, `SOLD`) State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması.
 * [ ] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
 * [ ] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
 
-### 🎯 AŞAMA 5: Yüksek Eşzamanlılık (High Concurrency) ve Redis Distributed Lock
+### 🎯 AŞAMA 5: Yüksek Eşzamanlılık, Redis Distributed Lock, Idempotency & Rate Limiting
 * [ ] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
 * [ ] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
 * [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
+* [ ] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
+* [ ] **5.5 Kademeli Rate Limiting (Redis / Bucket4j):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin ve 429 Too Many Requests testlerinin yazılması.
 
-### 🎯 AŞAMA 6: Dağıtık Sistemler (Kafka, Saga & Resilience4j)
+### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)
 * [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.
 * [ ] **6.2 Saga Orchestrator (ve Telafi/Rollback Testleri):** Koltuk kilitleme $\rightarrow$ Ödeme $\rightarrow$ Bilet akışının ve hata durumundaki kompanzasyon (Rollback) adımlarının test edilmesi.
-* [ ] **6.3 Kafka Pipeline (ve EmbeddedKafka Testleri):** `TicketPurchasedEvent` asenkron PDF ve bildirim akışının `EmbeddedKafka` ile entegrasyon testlerinin yazılması.
-* [ ] **6.4 GraphQL Katmanı (ve Query Testleri):** Salon krokisi için GraphQL şeması ve resolver uçlarının yazılıp test edilmesi.
+* [ ] **6.3 Transactional Outbox Pattern & Poller:** DB Transaction içinde `Ticket` ve `OutboxEvent` atomik kaydı; `@Scheduled` `OutboxPublisherService` ile mesajların Kafka'ya aktarım testi.
+* [ ] **6.4 Kafka DLQ & Error Handling:** `DefaultErrorHandler` ile 3 retry ve başarısız mesajların `ticket-purchased.DLT` konusuna yönlendirilme testleri.
+* [ ] **6.5 QR Kod ve PDF Bilet Üretim Motoru:** `QrCodeGeneratorService` (ZXing) ve `PdfTicketGeneratorService` (OpenPDF) ile asenkron bilet PDF üretimi ve testleri.
+* [ ] **6.6 GraphQL Katmanı (ve Query Testleri):** Salon krokisi için Spring for GraphQL şeması (`schema.graphqls`) ve resolver uçlarının yazılıp test edilmesi.
 
-### 🎯 AŞAMA 7: Testler ve Gözlemlenebilirlik (Testing & Observability)
+### 🎯 AŞAMA 7: Testler, Yük Testi ve Gözlemlenebilirlik (Testing & Observability)
 * [ ] **7.1 Uçtan Uca Entegrasyon Testleri (Testcontainers):** Gerçek Docker konteynerleri (PostgreSQL, Redis, Kafka) üzerinde 10.000 eşzamanlı istek kilit ve sipariş testlerinin yazılması.
-* [ ] **7.2 Actuator & Prometheus Metrik Doğrulaması:** Performans metriklerinin ve sağlık uçlarının (`/actuator/health`, `/actuator/prometheus`) doğrulanması.
+* [ ] **7.2 k6 Concurrency Yük Testi (Load Benchmark):** `load-test/seat-lock-benchmark.js` scripti ile eşzamanlı 1.000 sanal kullanıcı (VU) yük testi ve Redisson kilidinin doğrulanması.
+* [ ] **7.3 Actuator & Prometheus Metrik Doğrulaması:** Performans metriklerinin ve sağlık uçlarının (`/actuator/health`, `/actuator/prometheus`) doğrulanması.
+* [ ] **7.4 (Opsiyonel / Bonus) Multi-Stage Dockerfile & GitHub Actions CI:** Multi-stage `Dockerfile` ve `.github/workflows/ci.yml` otomatik derleme ve test pipeline'ının kurulması.

@@ -1,106 +1,91 @@
-# Aşama 2: Ortak Altyapı, CRUD, DTO, Mapper, Global Exception Handling ve TDD
+# Aşama 2: Ortak Altyapı, Standart CRUD, DTO, Mapper, Global Exception Handling, Toplu Koltuk Üretimi, Dinamik Arama ve TDD
 
 ## 1. Amaç ve Kapsam
-Bu aşamada projenin ortak çekirdeği (`common`) altına kurumsal seviyede birleşik hata yönetimi ve otomatik yanıt zarflama mekanizması kurulacak; ardından veri modellerimiz (`User`, `Event`, `Seat`, `Ticket`) için DTO, MapStruct Mapper, Repository, Service (Unit Test / TDD ile) ve REST Controller katmanları inşa edilecektir.
+Bu aşamada:
+1. `common` paketi altına kurumsal hata yönetimi, yanıt zarflama (`ControllerResponse`), sayfalanmış yanıt (`PageResponse<T>`) altyapısı kurulacak ve test edilecektir.
+2. Veritabanı seviyesinde `is_deleted`, `created_by`, `last_modified_by` ve `outbox_events` şeması Flyway V3 ile kurulacak, `BaseEntity` güncellenecektir.
+3. `User`, `Venue`, `Event`, `Seat`, `Ticket` domain modelleri için DTO, MapStruct Mapper, Spring Data JPA Repository, Service (TDD / Mockito ile) ve REST Controller katmanları yazılacaktır.
+4. MongoDB Salon Krokisi (`MongoVenueSeatMap`) servis ve controller katmanı kurulacaktır.
+5. `JdbcTemplate.batchUpdate()` ile 50.000 koltuğun optimize toplu üretimi (`SeatGenerationService`) gerçekleştirilecektir.
+6. `EventSpecification` ile dinamik arama/filtreleme ve `@Profile("dev")` `DataInitializer` tohumlama servisi inşa edilecektir.
 
 ---
 
 ## 2. Alt Görevler (Sub-tasks)
 
-### Görev 2.1: Ortak Çekirdek (Common Infrastructure)
+### Görev 2.1: Ortak Çekirdek ve Testleri (Common Infrastructure & TDD)
+- [x] 1. `common.exception.MessageType` (Enum): 1xxx Genel/Altyapı, 2xxx User, 3xxx Event, 4xxx Seat, 5xxx Ticket & Payment hata kodları.
+- [x] 2. `common.exception.ErrorMessage` & `BaseException`
+- [x] 3. `common.exception.ApiError<T>` (Düz / Flat Response)
+- [x] 4. `common.exception.GlobalExceptionHandler` (`@RestControllerAdvice`)
+- [x] 5. `common.response.ControllerResponse<T>`
+- [x] 6. `common.response.GlobalResponseHandler` (`ResponseBodyAdvice<Object>`)
+- [ ] 7. `common.response.PageResponse<T>` (Sayfalanmış API yanıt modeli)
+- [ ] 8. `common` Katmanı Testleri:
+  - `ErrorMessageTest` & `BaseExceptionTest`
+  - `GlobalExceptionHandlerTest` (`@WebMvcTest`)
+  - `GlobalResponseHandlerTest` (`@WebMvcTest`)
 
-Aşağıdaki sınıflar `com.eyyupcankat.ticketreservation.common` altında oluşturulacak:
+### Görev 2.2: Flyway V3 DB Göçü & Soft Delete / Outbox Şeması
+- [ ] `src/main/resources/db/migration/V3__add_audit_soft_delete_and_outbox.sql` dosyasının oluşturulması.
+  - `users`, `venues`, `events`, `seats`, `tickets` tablolarına `created_by`, `last_modified_by`, `is_deleted` kolonlarının `ALTER TABLE` ile eklenmesi.
+  - `outbox_events` tablosunun (`id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `status`, `created_at`) oluşturulması.
 
-- [x] 1. **`common.exception.MessageType` (Enum):**
-   - **Alanlar:** `code` (String), `message` (String), `httpStatus` (HttpStatus)
-   - **Domain Kod Blokları ve HTTP Eşleştirme Standardı:**
-     - `1000 - 1999`: Genel & Altyapı Hataları (`INTERNAL_SERVER_ERROR`, `CONFLICT`)
-     - `2000 - 2999`: User Domain Hataları (`NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`)
-     - `3000 - 3999`: Event Domain Hataları (`NOT_FOUND`, `BAD_REQUEST`)
-     - `4000 - 4999`: Seat & Reservation Domain Hataları (`NOT_FOUND`, `CONFLICT`, `BAD_REQUEST`)
-     - `5000 - 5999`: Ticket & Payment Domain Hataları (`NOT_FOUND`, `BAD_REQUEST`)
+### Görev 2.3: BaseEntity ve Entity Güncellemeleri
+- [ ] `BaseEntity` içine `Boolean isDeleted = false`, `String createdBy`, `String lastModifiedBy` alanlarının eklenmesi.
+- [ ] `User`, `Venue`, `Event` sınıflarına `@SQLDelete(sql = "UPDATE {table} SET is_deleted = true WHERE id = ?")` ve Hibernate 6 `@SQLRestriction("is_deleted = false")` anotasyonlarının eklenmesi.
+- [ ] `OutboxEvent` entity'si ve `OutboxStatus` (PENDING, SENT, FAILED) enum'ının oluşturulması.
 
-   - **Mesaj ve Format Kurgulama Kuralı:**
-     - Hata mesajları açıklayıcı olmalı ve dinamik aramalar/durumlar için uygun `%s` yer tutucuları içermelidir (Örn: alan bazlı sorgular için alan adı ve değeri, durum veya çakışma detayları).
-     - Mesajlar `ErrorMessage` içindeki `String.format(messageType.getMessage(), args)` yapısıyla eksiksiz beslenebilir şekilde tasarlanmalıdır.
+### Görev 2.4: DTO, Jakarta Validation ve MapStruct
+- [ ] DTO sınıflarının tanımlanması:
+  - `UserCreateRequestDto`, `UserResponseDto`
+  - `VenueCreateRequestDto`, `VenueResponseDto`
+  - `EventCreateRequestDto`, `EventResponseDto`
+  - `SeatResponseDto`
+  - `TicketPurchaseRequestDto`, `TicketResponseDto`, `RefundRequestDto`
+- [ ] Jakarta validation anotasyonlarının (`@NotBlank`, `@Email`, `@Future`, `@PositiveOrZero` vb.) eklenmesi.
+- [ ] MapStruct arayüzlerinin (`UserMapper`, `VenueMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması (`componentModel = "spring"`).
+- [ ] **Mapper Unit Testleri:** `UserMapperTest`, `VenueMapperTest`, `EventMapperTest`, `SeatMapperTest`, `TicketMapperTest`.
 
-   - **Başlangıçta Kapsanacak Temel Hata Senaryoları (Baseline Scenarios):**
-     - *Altyapı:* Genel beklenmeyen hata, Hostname çözülememe hatası, Veritabanı constraint/bütünlük ihlali.
-     - *User:* Kullanıcı bulunamadı durumu, Kullanıcı zaten kayıtlı/mevcut durumu.
-     - *Event:* Etkinlik bulunamadı durumu, Geçmişe dönük geçersiz etkinlik tarihi durumu, İptal edilmiş etkinliğe işlem yapma durumu.
-     - *Seat:* Koltuk bulunamadı durumu, Koltuğun zaten rezerve/dolu olması durumu, Koltuğun kilitlenmeye uygun olmaması durumu, Kilit süresinin dolması durumu, Eşzamanlı çakışma (Optimistic Lock) durumu.
-     - *Ticket & Payment:* Bilet bulunamadı durumu, Ödeme işleminin başarısız olması durumu.
+### Görev 2.5: Repository Katmanı
+- [ ] Spring Data JPA interface'lerinin oluşturulması: `UserRepository`, `VenueRepository`, `EventRepository`, `SeatRepository`, `TicketRepository`, `OutboxEventRepository`.
+- [ ] MongoDB Repository: `MongoVenueMapRepository`.
+- [ ] JPQL/Derived query metotlarının (`findByEmail`, `findByEventId`, `findByStatus`, `findByVenueId`) yazılması.
+- [ ] **Repository Testleri (`@DataJpaTest`):** Özel sorguların, Soft Delete filtrelemesinin ve indekslerin doğrulanması.
 
-   - **Genişletme Kuralı (Living Enum):**
-     - İlerleyen servis ve controller aşamalarında yeni bir iş kuralı veya hata senaryosu doğduğunda, ajan bu domain kod bloklarına (1xxx - 5xxx) ve dinamik `%s` format kuralına sadık kalarak `MessageType` enum'ına yeni durumları serbestçe ekleyecektir.
+### Görev 2.6: Servis Katmanı ve TDD (Unit Tests)
+- [ ] Servis arayüzleri ve implementasyonları: `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService`.
+- [ ] Bulunamama ve iş kuralı ihlali durumlarında `BaseException(MessageType....)` fırlatılması.
+- [ ] **TDD / Unit Tests:** Her servis için JUnit 5 ve Mockito ile `UserServiceTest`, `VenueServiceTest`, `EventServiceTest`, `SeatServiceTest`, `TicketServiceTest` yazılması.
 
-- [x] 2. **`common.exception.ErrorMessage` & `BaseException`:**
-   - `ErrorMessage`: `MessageType` ve `Object... args` alıp `String.format` ile mesajı oluşturan model.
-   - `BaseException`: `RuntimeException` extend eden, `MessageType` ve `ErrorMessage` constructor'ları içeren ana iş istisnası.
-
-- [x] 3. **`common.exception.ApiError<T>` (Düz/Flat Model):**
-   - `@Data`, `@Builder`, `@JsonInclude(NON_NULL)`
-   - Alanlar: `Integer status`, `String errorCode`, `T message`, `String path`, `LocalDateTime timestamp`, `String hostName`
-
-- [x] 4. **`common.exception.GlobalExceptionHandler` (`@RestControllerAdvice`):**
-   - `BaseException` -> `ex.getMessageType().getHttpStatus()` durum kodu ve `ApiError<String>`
-   - `MethodArgumentNotValidException` -> Field validation map'i toplayan `ApiError<Map<String, List<String>>>`
-   - `HttpMessageNotReadableException` -> `InvalidFormatException` ve `MismatchedInputException` ayrımı ile detaylı alan mesajı
-   - `DataIntegrityViolationException` -> FK / Unique constraint ihlali mesajı (409 Conflict)
-   - `ObjectOptimisticLockingFailureException` -> 409 Conflict ve `CONCURRENCY_OPTIMISTIC_LOCK`
-   - `MethodArgumentTypeMismatchException` -> Parametre tipi uyuşmazlığı (400 Bad Request)
-   - `Exception` -> 500 Internal Server Error ve `GENERAL_EXCEPTION`
-
-- [x] 5. **`common.response.ControllerResponse<T>`:**
-   - Alanlar: `Integer status`, `T payload`, `Long timestamp`
-   - Static factory: `ControllerResponse.ok(payload, status)`
-
-- [x] 6. **`common.response.GlobalResponseHandler` (`ResponseBodyAdvice<Object>`):**
-   - Paket: `@RestControllerAdvice(basePackages = "com.eyyupcankat.ticketreservation")`
-   - `supports`: `return !paramType.equals(Void.TYPE) && !paramType.equals(Void.class);`
-   - `beforeBodyWrite`:
-     - Eğer `body instanceof ApiError` veya `ControllerResponse` ise dokunmadan döner.
-     - `StringHttpMessageConverter` durumunda `ObjectMapper` ile serialize ederek JSON olarak döner.
-     - Diğer tüm tipleri `ControllerResponse.ok(body, status)` zarfına sarar.
-
-7. **`common` Katmanı Testleri (TDD / DoD):**
-   - [ ] `ErrorMessageTest` & `BaseExceptionTest`: Mesaj formatlama ve constructor chaining birim testleri.
-   - [ ] `GlobalExceptionHandlerTest` (`@WebMvcTest`): `BaseException`, validasyon hataları, bozuk JSON ve genel exception senaryoları.
-   - [ ] `GlobalResponseHandlerTest` (`@WebMvcTest`): Otomatik zarflama, String serialization ve hata bypass senaryoları.
-
-### Görev 2.2: DTO, Jakarta Validation ve MapStruct
-- [ ] DTO sınıflarının tanımlanması (`UserCreateRequestDto`, `UserResponseDto`, `EventCreateRequestDto`, `EventResponseDto`, `SeatResponseDto`, `TicketResponseDto` vb.).
-- [ ] `@NotBlank`, `@Email`, `@PositiveOrZero`, `@Future` gibi Jakarta validation anotasyonlarının eklenmesi.
-- [ ] MapStruct arayüzlerinin (`UserMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması (`componentModel = "spring"`).
-- [ ] **Mapper Unit Testleri:** MapStruct mapper'larının null-safety ve alan eşleştirme testlerinin (`UserMapperTest`, `EventMapperTest` vb.) yazılması.
-
-### Görev 2.3: Repository Katmanı
-- [ ] `UserRepository`, `EventRepository`, `SeatRepository`, `TicketRepository` Spring Data JPA interface'lerinin oluşturulması.
-- [ ] İhtiyaç duyulan JPQL/Derived query metotlarının (`findByEmail`, `findByEventId`, `findByStatus`) yazılması.
-- [ ] **Repository Testleri (`@DataJpaTest`):** Özel türetilmiş sorguların ve indekslerin doğrulanması.
-
-### Görev 2.4: Servis Katmanı ve TDD (Unit Tests)
-- [ ] Servis arayüzleri ve implementasyonlarının (`UserServiceImpl`, `EventServiceImpl`, `SeatServiceImpl`, `TicketServiceImpl`) yazılması.
-- [ ] Bulunamama durumlarında `throw new BaseException(MessageType....)` fırlatılması.
-- [ ] **TDD / Unit Tests:** Her servis için `src/test/java/` altında JUnit 5 ve Mockito ile unit testlerinin yazılması (`UserServiceTest`, `EventServiceTest` vb.).
-  - Başarılı durumlar (Happy path)
-  - Bulunamadı durumları (`BaseException`)
-  - İş kuralı ihlalleri
-
-### Görev 2.5: REST Controller Katmanı
-- [ ] `/api/v1/users`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets` endpoint'lerinin yazılması.
-- [ ] `@Valid` anotasyonlarının eklenmesi.
-- [ ] Controller'ların doğrudan DTO dönmesi (Zarflama `GlobalResponseHandler` tarafından yapılacak).
+### Görev 2.7: REST Controller Katmanı
+- [ ] Controller uçları: `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets`.
+- [ ] `@Valid` anotasyonlarının eklenmesi, doğrudan DTO dönüşü (Zarflama `GlobalResponseHandler` tarafından).
 - [ ] **Controller Slice Testleri (`@WebMvcTest` / MockMvc):** Endpoint'lerin DTO doğrulama, HTTP status ve response format testleri.
 
-### Görev 2.6: Swagger / OpenAPI Dokümantasyonu
-- [ ] `springdoc-openapi-starter-webmvc-ui` bağımlılığının kontrolü / eklenmesi.
-- [ ] Swagger konfigürasyonu (`OpenApiConfig.java`) ile API bilgilerinin tanımlanması.
+### Görev 2.8: MongoDB Salon Krokisi Servis Katmanı
+- [ ] `VenueSeatMapService` ve `VenueSeatMapController` (`/api/v1/venues/{id}/seat-map`) yazılması.
+- [ ] 50.000 koltuklu JSON salon krokisi kayıt ve getirme iş kurallarının test edilmesi.
+
+### Görev 2.9: Toplu Koltuk Üretimi (Bulk Seat Generation)
+- [ ] `SeatGenerationService` implementasyonu (`JdbcTemplate.batchUpdate()` ile 1.000'lik paketler halinde optimize SQL batch insert).
+- [ ] 5.000 koltuklu toplu üretim için süre ve veri bütünlüğü doğrulama testi.
+
+### Görev 2.10: Sayfalama ve Dinamik Filtreleme (Specification)
+- [ ] `EventSpecification` sınıfının yazılması (tarih aralığı, şehir, organizatör, durum, onay rozeti).
+- [ ] `/api/v1/events` ucunun `Pageable` ve `PageResponse<EventResponseDto>` ile dinamik arama testi.
+
+### Görev 2.11: Geliştirme Verisi Tohumlama (DataInitializer)
+- [ ] `@Profile("dev")` `DataInitializer` sınıfının (`CommandLineRunner`) yazılması.
+- [ ] 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 büyük konser verisinin otomatik tohumlanması.
+
+### Görev 2.12: Swagger / OpenAPI Dokümantasyonu
+- [ ] `springdoc-openapi-starter-webmvc-ui` entegrasyonu ve `OpenApiConfig.java` ile API dokümantasyonu.
 
 ---
 
 ## 3. Kabul Kriterleri (Definition of Done)
-1. `./mvnw clean test` komutu tüm unit/slice testlerden 0 hata ile geçmelidir.
+1. `./mvnw clean test` komutu tüm unit, mapper, repository ve slice testlerden 0 hata ile geçmelidir.
 2. Geçersiz girdi yollandığında `GlobalExceptionHandler` standart `ApiError` dönmelidir.
 3. Controller'lar doğrudan entity sınıfı dönmemeli, tamamen DTO izolasyonu sağlanmalıdır.
 4. Hiçbir alt görev ilgili testleri yazılıp doğrulanmadan `PROGRESS.md`'de tamamlandı olarak işaretlenemez.
