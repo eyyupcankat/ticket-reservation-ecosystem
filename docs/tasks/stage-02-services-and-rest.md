@@ -20,9 +20,10 @@ Bu aşamada:
 - [x] 4. `common.exception.GlobalExceptionHandler` (`@RestControllerAdvice`)
 - [x] 5. `common.response.ControllerResponse<T>`
 - [x] 6. `common.response.GlobalResponseHandler` (`ResponseBodyAdvice<Object>`)
-- [ ] 7. `common.response.PageResponse<T>` (Sayfalanmış API yanıt modeli)
-- [ ] 8. `common` Katmanı Testleri:
-  - `ErrorMessageTest` & `BaseExceptionTest`
+- [x] 7. `common.response.PageResponse<T>` (Sayfalanmış API yanıt modeli)
+- [x] 8. `common` Katmanı Testleri:
+  - `ErrorMessageTest` & `BaseExceptionTest` (Birim testler)
+  - `PageResponseTest` (Birim testler)
   - `GlobalExceptionHandlerTest` (`@WebMvcTest`)
   - `GlobalResponseHandlerTest` (`@WebMvcTest`)
 

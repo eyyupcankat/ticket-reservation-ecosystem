@@ -188,7 +188,7 @@ com.eyyupcankat.ticketreservation
 * [x] **1.6 DB İndeksleme ve Sorgu Optimizasyonu (Flyway V2):** `seats`, `events` ve `tickets` tabloları için composite indekslerin (`V2__add_indexes.sql`) kurgulanması.
 
 ### 🎯 AŞAMA 2: Ortak Altyapı, Standart CRUD, DTO, Mapper, Hata Yönetimi ve TDD
-* [ ] **2.1 Ortak Hata ve Yanıt Altyapısı (ve Testleri):** `MessageType`, `ErrorMessage`, `BaseException`, `ApiError`, `GlobalExceptionHandler`, `GlobalResponseHandler`, `PageResponse<T>` sınıflarının kurulması ve MockMvc/Unit testlerinin yazılması.
+* [x] **2.1 Ortak Hata ve Yanıt Altyapısı (ve Testleri):** `MessageType`, `ErrorMessage`, `BaseException`, `ApiError`, `GlobalExceptionHandler`, `GlobalResponseHandler`, `PageResponse<T>` sınıflarının kurulması ve MockMvc/Unit testlerinin yazılması.
 * [ ] **2.2 Flyway V3 DB Göçü & Soft Delete / Outbox Şeması:** `V3__add_audit_soft_delete_and_outbox.sql` ile `users`, `venues`, `events`, `seats`, `tickets` tablolarına `created_by`, `last_modified_by`, `is_deleted` kolonlarının eklenmesi ve `outbox_events` tablosunun açılması.
 * [ ] **2.3 BaseEntity ve Entity Güncellemeleri:** `BaseEntity`'ye `isDeleted`, `createdBy`, `lastModifiedBy` alanlarının eklenmesi; entity'lere Hibernate 6 `@SQLDelete` ve `@SQLRestriction("is_deleted = false")` anotasyonlarının eklenmesi ve `OutboxEvent` entity/enum'ının yazılması.
 * [ ] **2.4 DTO, Validation ve MapStruct (ve Mapper Testleri):** `User`, `Venue`, `Event`, `Seat`, `Ticket` için Request/Response DTO'larının Jakarta validation (`@NotBlank`, `@Email`, `@Future` vb.) ile yazılması, MapStruct mapper'larının (`UserMapper`, `VenueMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması ve null-safety testlerinin yapılması.
