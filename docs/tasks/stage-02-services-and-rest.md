@@ -38,15 +38,15 @@ Bu aşamada:
 - [x] `OutboxEvent` entity'si ve `OutboxStatus` (PENDING, SENT, FAILED) enum'ının oluşturulması.
 
 ### Görev 2.4: DTO, Jakarta Validation ve MapStruct
-- [ ] DTO sınıflarının tanımlanması:
+- [x] DTO sınıflarının tanımlanması:
   - `UserCreateRequestDto`, `UserResponseDto`
   - `VenueCreateRequestDto`, `VenueResponseDto`
   - `EventCreateRequestDto`, `EventResponseDto`
   - `SeatResponseDto`
   - `TicketPurchaseRequestDto`, `TicketResponseDto`, `RefundRequestDto`
-- [ ] Jakarta validation anotasyonlarının (`@NotBlank`, `@Email`, `@Future`, `@PositiveOrZero` vb.) eklenmesi.
-- [ ] MapStruct arayüzlerinin (`UserMapper`, `VenueMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması (`componentModel = "spring"`).
-- [ ] **Mapper Unit Testleri:** `UserMapperTest`, `VenueMapperTest`, `EventMapperTest`, `SeatMapperTest`, `TicketMapperTest`.
+- [x] Jakarta validation anotasyonlarının (`@NotBlank`, `@Email`, `@Future`, `@PositiveOrZero` vb.) eklenmesi.
+- [x] MapStruct arayüzlerinin (`UserMapper`, `VenueMapper`, `EventMapper`, `SeatMapper`, `TicketMapper`) tanımlanması (`componentModel = "spring"`).
+- [x] **Mapper Unit Testleri:** `UserMapperTest`, `VenueMapperTest`, `EventMapperTest`, `SeatMapperTest`, `TicketMapperTest`.
 
 ### Görev 2.5: Repository Katmanı
 - [ ] Spring Data JPA interface'lerinin oluşturulması: `UserRepository`, `VenueRepository`, `EventRepository`, `SeatRepository`, `TicketRepository`, `OutboxEventRepository`.

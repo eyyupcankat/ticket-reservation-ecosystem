@@ -1,0 +1,30 @@
+package com.eyyupcankat.ticketreservation.user.dto;
+
+import com.eyyupcankat.ticketreservation.user.enums.Role;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * Response DTO exposing sanitized user data.
+ * Sensitive fields like password are deliberately omitted.
+ */
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
+@Builder
+public class UserResponseDto {
+
+    private UUID id;
+    private String email;
+    private Role role;
+    private boolean isVerified;
+    private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
+}
