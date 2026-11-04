@@ -34,6 +34,15 @@ public abstract class BaseEntity implements Serializable {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    @Column(name = "created_by")
+    private String createdBy;
+
+    @Column(name = "last_modified_by")
+    private String lastModifiedBy;
+
+    @Column(name = "is_deleted", nullable = false)
+    private Boolean isDeleted = false;
+
     /**
      * JPA Lifecycle Hook executed automatically before the entity is first persisted.
      */
@@ -42,6 +51,15 @@ public abstract class BaseEntity implements Serializable {
         LocalDateTime now = LocalDateTime.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.isDeleted == null) {
+            this.isDeleted = false;
+        }
+        if (this.createdBy == null) {
+            this.createdBy = "SYSTEM";
+        }
+        if (this.lastModifiedBy == null) {
+            this.lastModifiedBy = "SYSTEM";
+        }
     }
 
     /**
@@ -50,5 +68,8 @@ public abstract class BaseEntity implements Serializable {
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = LocalDateTime.now();
+        if (this.lastModifiedBy == null) {
+            this.lastModifiedBy = "SYSTEM";
+        }
     }
 }

@@ -12,6 +12,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -26,6 +28,8 @@ import java.util.UUID;
 @Builder
 @Entity
 @Table(name = "events")
+@SQLDelete(sql = "UPDATE events SET is_deleted = true WHERE id = ?")
+@SQLRestriction("is_deleted = false")
 public class Event extends BaseEntity {
 
     @Column(name = "user_id", nullable = false)

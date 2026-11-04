@@ -33,9 +33,9 @@ Bu aşamada:
   - `outbox_events` tablosunun (`id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `status`, `created_at`) oluşturulması.
 
 ### Görev 2.3: BaseEntity ve Entity Güncellemeleri
-- [ ] `BaseEntity` içine `Boolean isDeleted = false`, `String createdBy`, `String lastModifiedBy` alanlarının eklenmesi.
-- [ ] `User`, `Venue`, `Event` sınıflarına `@SQLDelete(sql = "UPDATE {table} SET is_deleted = true WHERE id = ?")` ve Hibernate 6 `@SQLRestriction("is_deleted = false")` anotasyonlarının eklenmesi.
-- [ ] `OutboxEvent` entity'si ve `OutboxStatus` (PENDING, SENT, FAILED) enum'ının oluşturulması.
+- [x] `BaseEntity` içine `Boolean isDeleted = false`, `String createdBy`, `String lastModifiedBy` alanlarının eklenmesi.
+- [x] `User`, `Venue`, `Event` sınıflarına `@SQLDelete(sql = "UPDATE {table} SET is_deleted = true WHERE id = ?")` ve Hibernate 6 `@SQLRestriction("is_deleted = false")` anotasyonlarının eklenmesi.
+- [x] `OutboxEvent` entity'si ve `OutboxStatus` (PENDING, SENT, FAILED) enum'ının oluşturulması.
 
 ### Görev 2.4: DTO, Jakarta Validation ve MapStruct
 - [ ] DTO sınıflarının tanımlanması:

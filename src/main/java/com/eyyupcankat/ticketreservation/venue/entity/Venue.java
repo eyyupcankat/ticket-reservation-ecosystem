@@ -9,6 +9,8 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.SQLDelete;
+import org.hibernate.annotations.SQLRestriction;
 
 /**
  * Represents a fixed event venue (e.g. Zorlu PSM, stadium, concert hall).
@@ -20,6 +22,8 @@ import lombok.Setter;
 @Builder
 @Entity
 @Table(name = "venues")
+@SQLDelete(sql = "UPDATE venues SET is_deleted = true WHERE id = ?")
+@SQLRestriction("is_deleted = false")
 public class Venue extends BaseEntity {
 
     @Column(name = "name", nullable = false)
