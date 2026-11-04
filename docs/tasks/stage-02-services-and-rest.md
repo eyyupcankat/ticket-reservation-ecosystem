@@ -28,7 +28,7 @@ Bu aşamada:
   - `GlobalResponseHandlerTest` (`@WebMvcTest`)
 
 ### Görev 2.2: Flyway V3 DB Göçü & Soft Delete / Outbox Şeması
-- [ ] `src/main/resources/db/migration/V3__add_audit_soft_delete_and_outbox.sql` dosyasının oluşturulması.
+- [x] `src/main/resources/db/migration/V3__add_audit_soft_delete_and_outbox.sql` dosyasının oluşturulması.
   - `users`, `venues`, `events`, `seats`, `tickets` tablolarına `created_by`, `last_modified_by`, `is_deleted` kolonlarının `ALTER TABLE` ile eklenmesi.
   - `outbox_events` tablosunun (`id`, `aggregate_type`, `aggregate_id`, `event_type`, `payload_json`, `status`, `created_at`) oluşturulması.
 
