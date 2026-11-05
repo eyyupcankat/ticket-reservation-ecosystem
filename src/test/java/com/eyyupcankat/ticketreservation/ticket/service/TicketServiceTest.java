@@ -1,0 +1,402 @@
+package com.eyyupcankat.ticketreservation.ticket.service;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.event.entity.Event;
+import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
+import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.seat.entity.Seat;
+import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
+import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
+import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
+import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
+import com.eyyupcankat.ticketreservation.ticket.mapper.TicketMapper;
+import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
+import com.eyyupcankat.ticketreservation.user.entity.User;
+import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/**
+ * TicketServiceImpl için JUnit 5 + Mockito Unit Testleri.
+ *
+ * <p>Kritik Test Senaryoları:
+ * - Aynı koltuğa çift satın alma denemesi (LOCKED/SOLD statüsü)
+ * - Kullanıcı/Koltuk/Etkinlik yokken satın alma
+ * - Fiyatın client'tan değil seat entity'den alındığı doğrulama
+ * - İade sadece COMPLETED biletle yapılabilir
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("TicketService Unit Tests")
+class TicketServiceTest {
+
+    @Mock
+    private TicketRepository ticketRepository;
+
+    @Mock
+    private SeatRepository seatRepository;
+
+    @Mock
+    private EventRepository eventRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private TicketMapper ticketMapper;
+
+    @InjectMocks
+    private TicketServiceImpl ticketService;
+
+    private UUID ticketId;
+    private UUID userId;
+    private UUID seatId;
+    private UUID eventId;
+
+    private User userEntity;
+    private Seat seatEntity;
+    private Event eventEntity;
+    private Ticket ticketEntity;
+    private TicketResponseDto ticketResponseDto;
+    private TicketPurchaseRequestDto purchaseRequestDto;
+
+    @BeforeEach
+    void setUp() {
+        ticketId = UUID.randomUUID();
+        userId = UUID.randomUUID();
+        seatId = UUID.randomUUID();
+        eventId = UUID.randomUUID();
+
+        userEntity = User.builder()
+                .email("buyer@example.com")
+                .role(Role.USER)
+                .build();
+        userEntity.setId(userId);
+
+        seatEntity = Seat.builder()
+                .eventId(eventId)
+                .seatCode("VIP-01")
+                .price(BigDecimal.valueOf(500.00))
+                .status(SeatStatus.AVAILABLE)
+                .version(0L)
+                .build();
+        seatEntity.setId(seatId);
+
+        eventEntity = Event.builder()
+                .userId(UUID.randomUUID())
+                .name("Summer Festival")
+                .venueName("Harbiye")
+                .venueAddress("Istanbul")
+                .date(LocalDateTime.now().plusDays(5))
+                .status(EventStatus.PUBLISHED)
+                .build();
+        eventEntity.setId(eventId);
+
+        ticketEntity = Ticket.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .purchasePrice(BigDecimal.valueOf(500.00))
+                .qrCodeHash(UUID.randomUUID().toString())
+                .status(TicketStatus.COMPLETED)
+                .build();
+        ticketEntity.setId(ticketId);
+        ticketEntity.setCreatedAt(LocalDateTime.now());
+        ticketEntity.setUpdatedAt(LocalDateTime.now());
+
+        ticketResponseDto = TicketResponseDto.builder()
+                .id(ticketId)
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .purchasePrice(BigDecimal.valueOf(500.00))
+                .status(TicketStatus.COMPLETED)
+                .eventName("Summer Festival")
+                .venueName("Harbiye")
+                .seatCode("VIP-01")
+                .build();
+
+        purchaseRequestDto = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+    }
+
+    // ─── purchaseTicket ───────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("purchaseTicket: Tüm iş kuralları sağlandığında bilet başarıyla satın alınır")
+    void purchaseTicket_WhenAllConditionsMet_ShouldReturnTicketDto() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+        given(ticketRepository.save(any(Ticket.class))).willReturn(ticketEntity);
+        given(ticketMapper.toDetailedResponseDto(
+                any(Ticket.class), anyString(), any(LocalDateTime.class), anyString(), anyString()
+        )).willReturn(ticketResponseDto);
+
+        // WHEN
+        TicketResponseDto result = ticketService.purchaseTicket(purchaseRequestDto);
+
+        // THEN
+        assertThat(result).isNotNull();
+        assertThat(result.getStatus()).isEqualTo(TicketStatus.COMPLETED);
+        assertThat(result.getEventName()).isEqualTo("Summer Festival");
+        assertThat(result.getSeatCode()).isEqualTo("VIP-01");
+
+        // Koltuk SOLD statüsüne geçirilmiş mi?
+        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.SOLD);
+
+        verify(ticketRepository).save(any(Ticket.class));
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: Fiyat seat entity'den alınır (Price Tampering koruması)")
+    void purchaseTicket_ShouldUseSeatPriceNotClientPrice() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+        given(ticketRepository.save(any(Ticket.class))).willReturn(ticketEntity);
+        given(ticketMapper.toDetailedResponseDto(
+                any(), anyString(), any(), anyString(), anyString()
+        )).willReturn(ticketResponseDto);
+
+        // ArgumentCaptor ile save'e gönderilen Ticket entity'yi yakalıyoruz
+        ArgumentCaptor<Ticket> ticketCaptor = ArgumentCaptor.forClass(Ticket.class);
+
+        // WHEN
+        ticketService.purchaseTicket(purchaseRequestDto);
+
+        // THEN: Ticket entity'deki fiyat seat'ten gelmeli (500.00), DTO'dan değil
+        verify(ticketRepository).save(ticketCaptor.capture());
+        Ticket capturedTicket = ticketCaptor.getValue();
+        assertThat(capturedTicket.getPurchasePrice()).isEqualByComparingTo(BigDecimal.valueOf(500.00));
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır")
+    void purchaseTicket_WhenUserNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.USER_NOT_FOUND));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: Koltuk bulunamazsa SEAT_NOT_FOUND fırlatılır")
+    void purchaseTicket_WhenSeatNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.SEAT_NOT_FOUND));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır")
+    void purchaseTicket_WhenEventNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.EVENT_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: LOCKED koltuk için SEAT_ALREADY_RESERVED fırlatılır (Çift Tıklama Senaryosu)")
+    void purchaseTicket_WhenSeatIsLocked_ShouldThrowBaseException() {
+        // GIVEN: Başkası ödeme ekranında (koltuk LOCKED)
+        seatEntity.setStatus(SeatStatus.LOCKED);
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.SEAT_ALREADY_RESERVED));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: SOLD koltuk için SEAT_ALREADY_RESERVED fırlatılır")
+    void purchaseTicket_WhenSeatIsSold_ShouldThrowBaseException() {
+        // GIVEN: Koltuk zaten satıldı
+        seatEntity.setStatus(SeatStatus.SOLD);
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.SEAT_ALREADY_RESERVED));
+    }
+
+    // ─── getTicketById ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getTicketById: Mevcut ID ile bilet başarıyla getirilir")
+    void getTicketById_WhenTicketExists_ShouldReturnDto() {
+        // GIVEN
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        // WHEN
+        TicketResponseDto result = ticketService.getTicketById(ticketId);
+
+        // THEN
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo(ticketId);
+    }
+
+    @Test
+    @DisplayName("getTicketById: Olmayan ID ile TICKET_NOT_FOUND fırlatılır")
+    void getTicketById_WhenTicketNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.getTicketById(ticketId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.TICKET_NOT_FOUND));
+    }
+
+    // ─── getTicketsByUserId ───────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getTicketsByUserId: Kullanıcıya ait biletler sayfalı getirilir")
+    void getTicketsByUserId_ShouldReturnPagedDtos() {
+        // GIVEN
+        PageRequest pageable = PageRequest.of(0, 10);
+        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
+        given(ticketRepository.findByUserId(userId, pageable)).willReturn(ticketPage);
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        // WHEN
+        Page<TicketResponseDto> result = ticketService.getTicketsByUserId(userId, pageable);
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent().get(0).getUserId()).isEqualTo(userId);
+    }
+
+    // ─── initiateRefund ───────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("initiateRefund: COMPLETED bilet başarıyla REFUND_PENDING statüsüne geçer")
+    void initiateRefund_WhenTicketIsCompleted_ShouldSetRefundPendingStatus() {
+        // GIVEN
+        ticketEntity.setStatus(TicketStatus.COMPLETED);
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
+        given(ticketMapper.toResponseDto(any())).willReturn(
+                TicketResponseDto.builder().id(ticketId).status(TicketStatus.REFUND_PENDING).build()
+        );
+
+        // WHEN
+        TicketResponseDto result = ticketService.initiateRefund(ticketId);
+
+        // THEN
+        assertThat(result.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
+        // JPA Dirty Checking: Entity içinde status değişmiş mi?
+        assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
+    }
+
+    @Test
+    @DisplayName("initiateRefund: COMPLETED olmayan bilet için PAYMENT_FAILED fırlatılır")
+    void initiateRefund_WhenTicketIsNotCompleted_ShouldThrowBaseException() {
+        // GIVEN: Bilet henüz PENDING durumunda (ödeme alınmamış)
+        ticketEntity.setStatus(TicketStatus.PENDING);
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.PAYMENT_FAILED));
+    }
+
+    @Test
+    @DisplayName("initiateRefund: Olmayan bilet ID ile TICKET_NOT_FOUND fırlatılır")
+    void initiateRefund_WhenTicketNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.TICKET_NOT_FOUND));
+    }
+
+    // ─── getTicketsByEventId ──────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getTicketsByEventId: Etkinliğe ait biletler sayfalı getirilir")
+    void getTicketsByEventId_ShouldReturnPagedDtos() {
+        // GIVEN
+        PageRequest pageable = PageRequest.of(0, 10);
+        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
+        given(ticketRepository.findByEventId(eventId, pageable)).willReturn(ticketPage);
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        // WHEN
+        Page<TicketResponseDto> result = ticketService.getTicketsByEventId(eventId, pageable);
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent().get(0).getEventId()).isEqualTo(eventId);
+    }
+}
+

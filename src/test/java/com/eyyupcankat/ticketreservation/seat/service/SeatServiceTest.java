@@ -1,0 +1,193 @@
+package com.eyyupcankat.ticketreservation.seat.service;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.entity.Seat;
+import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
+import com.eyyupcankat.ticketreservation.seat.mapper.SeatMapper;
+import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+
+/**
+ * SeatServiceImpl için JUnit 5 + Mockito Unit Testleri.
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("SeatService Unit Tests")
+class SeatServiceTest {
+
+    @Mock
+    private SeatRepository seatRepository;
+
+    @Mock
+    private SeatMapper seatMapper;
+
+    @InjectMocks
+    private SeatServiceImpl seatService;
+
+    private UUID seatId;
+    private UUID eventId;
+    private Seat seatEntity;
+    private SeatResponseDto seatResponseDto;
+
+    @BeforeEach
+    void setUp() {
+        seatId = UUID.randomUUID();
+        eventId = UUID.randomUUID();
+
+        seatEntity = Seat.builder()
+                .eventId(eventId)
+                .seatCode("A-01")
+                .price(BigDecimal.valueOf(250.00))
+                .status(SeatStatus.AVAILABLE)
+                .version(0L)
+                .build();
+        seatEntity.setId(seatId);
+
+        seatResponseDto = SeatResponseDto.builder()
+                .id(seatId)
+                .eventId(eventId)
+                .seatCode("A-01")
+                .price(BigDecimal.valueOf(250.00))
+                .status(SeatStatus.AVAILABLE)
+                .version(0L)
+                .build();
+    }
+
+    // ─── getSeatsByEventId ────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getSeatsByEventId: Etkinliğe ait koltuklar listelenmelidir")
+    void getSeatsByEventId_ShouldReturnSeatList() {
+        // GIVEN
+        List<Seat> seatList = List.of(seatEntity);
+        given(seatRepository.findByEventId(eventId)).willReturn(seatList);
+        given(seatMapper.toResponseDtoList(seatList)).willReturn(List.of(seatResponseDto));
+
+        // WHEN
+        List<SeatResponseDto> result = seatService.getSeatsByEventId(eventId);
+
+        // THEN
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).getSeatCode()).isEqualTo("A-01");
+        assertThat(result.get(0).getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+
+        verify(seatRepository).findByEventId(eventId);
+    }
+
+    @Test
+    @DisplayName("getSeatsByEventId: Etkinliğe koltuk yoksa boş liste döner")
+    void getSeatsByEventId_WhenNoSeats_ShouldReturnEmptyList() {
+        // GIVEN
+        given(seatRepository.findByEventId(eventId)).willReturn(List.of());
+        given(seatMapper.toResponseDtoList(List.of())).willReturn(List.of());
+
+        // WHEN
+        List<SeatResponseDto> result = seatService.getSeatsByEventId(eventId);
+
+        // THEN
+        assertThat(result).isEmpty();
+    }
+
+    // ─── getSeatsByEventIdAndStatus ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getSeatsByEventIdAndStatus: Statüye göre sayfalı koltuklar getirilir")
+    void getSeatsByEventIdAndStatus_ShouldReturnPagedDtos() {
+        // GIVEN
+        PageRequest pageable = PageRequest.of(0, 10);
+        Page<Seat> seatPage = new PageImpl<>(List.of(seatEntity), pageable, 1);
+        given(seatRepository.findByEventId(eventId, pageable)).willReturn(seatPage);
+        given(seatMapper.toResponseDto(seatEntity)).willReturn(seatResponseDto);
+
+        // WHEN
+        Page<SeatResponseDto> result = seatService.getSeatsByEventIdAndStatus(eventId, SeatStatus.AVAILABLE, pageable);
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent().get(0).getSeatCode()).isEqualTo("A-01");
+    }
+
+    // ─── getSeatById ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("getSeatById: Mevcut ID ile koltuk başarıyla getirilir")
+    void getSeatById_WhenSeatExists_ShouldReturnDto() {
+        // GIVEN
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(seatMapper.toResponseDto(seatEntity)).willReturn(seatResponseDto);
+
+        // WHEN
+        SeatResponseDto result = seatService.getSeatById(seatId);
+
+        // THEN
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo(seatId);
+        assertThat(result.getPrice()).isEqualByComparingTo(BigDecimal.valueOf(250.00));
+    }
+
+    @Test
+    @DisplayName("getSeatById: Olmayan ID ile SEAT_NOT_FOUND fırlatılır")
+    void getSeatById_WhenSeatNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(seatRepository.findById(seatId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> seatService.getSeatById(seatId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.SEAT_NOT_FOUND));
+    }
+
+    // ─── countAvailableSeats ─────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("countAvailableSeats: Etkinlikteki müsait koltuk sayısı doğru döner")
+    void countAvailableSeats_ShouldReturnCount() {
+        // GIVEN: 100 müsait koltuk var
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.AVAILABLE))
+                .willReturn(100L);
+
+        // WHEN
+        long count = seatService.countAvailableSeats(eventId);
+
+        // THEN
+        assertThat(count).isEqualTo(100L);
+
+        verify(seatRepository).countByEventIdAndStatus(eventId, SeatStatus.AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("countAvailableSeats: Hiç müsait koltuk yoksa 0 döner")
+    void countAvailableSeats_WhenNoneAvailable_ShouldReturnZero() {
+        // GIVEN: Tüm koltuklar satılmış
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.AVAILABLE))
+                .willReturn(0L);
+
+        // WHEN
+        long count = seatService.countAvailableSeats(eventId);
+
+        // THEN
+        assertThat(count).isZero();
+    }
+}
+

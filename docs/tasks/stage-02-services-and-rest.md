@@ -55,9 +55,9 @@ Bu aşamada:
 - [x] **Repository Testleri (`@DataJpaTest`):** Özel sorguların, Soft Delete filtrelemesinin ve indekslerin doğrulanması.
 
 ### Görev 2.6: Servis Katmanı ve TDD (Unit Tests)
-- [ ] Servis arayüzleri ve implementasyonları: `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService`.
-- [ ] Bulunamama ve iş kuralı ihlali durumlarında `BaseException(MessageType....)` fırlatılması.
-- [ ] **TDD / Unit Tests:** Her servis için JUnit 5 ve Mockito ile `UserServiceTest`, `VenueServiceTest`, `EventServiceTest`, `SeatServiceTest`, `TicketServiceTest` yazılması.
+- [x] Servis arayüzleri ve implementasyonları: `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService`.
+- [x] Bulunamama ve iş kuralı ihlali durumlarında `BaseException(MessageType....)` fırlatılması.
+- [x] **TDD / Unit Tests:** Her servis için JUnit 5 ve Mockito ile `UserServiceTest`, `VenueServiceTest`, `EventServiceTest`, `SeatServiceTest`, `TicketServiceTest` yazılması.
 
 ### Görev 2.7: REST Controller Katmanı
 - [ ] Controller uçları: `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets`.

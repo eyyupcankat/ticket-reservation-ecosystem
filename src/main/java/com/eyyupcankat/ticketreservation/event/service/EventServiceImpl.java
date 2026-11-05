@@ -1,0 +1,137 @@
+package com.eyyupcankat.ticketreservation.event.service;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.entity.Event;
+import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
+import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
+import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+/**
+ * EventService'in production implementasyonu.
+ *
+ * <p>İş Kuralları:
+ * - Etkinlik tarihi geçmişte olamaz → EVENT_DATE_IN_PAST
+ * - Organizatör sistemde mevcut olmak zorundadır → USER_NOT_FOUND
+ * - CANCELLED etkinlik tekrar aktife alınamaz → EVENT_ALREADY_CANCELLED
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class EventServiceImpl implements EventService {
+
+    private final EventRepository eventRepository;
+    private final UserRepository userRepository;
+    private final EventMapper eventMapper;
+
+    /**
+     * Yeni etkinlik oluşturur.
+     *
+     * <p>Adım adım iş mantığı:
+     * 1. Etkinlik tarihi şu andan önce ise EVENT_DATE_IN_PAST fırlatılır.
+     *    (DTO'daki @Future validasyonu API girişini yakalar; bu kontrol servis katmanı güvencesidir.)
+     * 2. Organizatör kullanıcı veritabanında mevcut mu kontrol edilir.
+     * 3. Event entity oluşturulur ve kaydedilir.
+     */
+    @Override
+    @Transactional
+    public EventResponseDto createEvent(EventCreateRequestDto requestDto) {
+        // İş Kuralı 1: Tarih geçmişte mi?
+        if (requestDto.getDate() != null && requestDto.getDate().isBefore(LocalDateTime.now())) {
+            throw new BaseException(MessageType.EVENT_DATE_IN_PAST, requestDto.getDate().toString());
+        }
+
+        // İş Kuralı 2: Organizatör var mı?
+        userRepository.findById(requestDto.getUserId())
+                .orElseThrow(() -> new BaseException(MessageType.USER_NOT_FOUND, "id", requestDto.getUserId().toString()));
+
+        Event event = eventMapper.toEntity(requestDto);
+        Event saved = eventRepository.save(event);
+        log.info("Event created with id=[{}] name=[{}]", saved.getId(), saved.getName());
+        return eventMapper.toResponseDto(saved);
+    }
+
+    /**
+     * ID ile etkinlik getirir.
+     * Soft-delete edilmiş etkinlikler @SQLRestriction ile filtrelenmiş olduğundan
+     * Optional boş gelir ve EVENT_NOT_FOUND fırlatılır.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public EventResponseDto getEventById(UUID id) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
+        return eventMapper.toResponseDto(event);
+    }
+
+    /**
+     * Tüm aktif etkinlikleri sayfalı getirir.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<EventResponseDto> getAllEvents(Pageable pageable) {
+        return eventRepository.findAll(pageable)
+                .map(eventMapper::toResponseDto);
+    }
+
+    /**
+     * Statüye göre etkinlikleri sayfalı getirir.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<EventResponseDto> getEventsByStatus(EventStatus status, Pageable pageable) {
+        return eventRepository.findByStatus(status, pageable)
+                .map(eventMapper::toResponseDto);
+    }
+
+    /**
+     * Etkinlik statüsünü günceller.
+     *
+     * <p>İş Kuralı: Bir etkinlik CANCELLED statüsüne geçtikten sonra
+     * başka bir statüye alınamaz. Bu kuralın ihlali EVENT_ALREADY_CANCELLED ile raporlanır.
+     * "Find then modify" (dirty checking) pattern'ı: entity'yi JPA context'te değiştiririz,
+     * transaction commit'te otomatik flush gerçekleşir, explicit save() gerekmez.
+     */
+    @Override
+    @Transactional
+    public EventResponseDto updateEventStatus(UUID id, EventStatus status) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
+
+        // İş Kuralı: Zaten iptal edilmiş etkinlik değiştirilemez
+        if (EventStatus.CANCELLED.equals(event.getStatus())) {
+            throw new BaseException(MessageType.EVENT_ALREADY_CANCELLED, id.toString());
+        }
+
+        event.setStatus(status);
+        // JPA dirty checking: status değiştiği için commit'te UPDATE sorgusu otomatik çalışır
+        log.info("Event status updated id=[{}] newStatus=[{}]", id, status);
+        return eventMapper.toResponseDto(event);
+    }
+
+    /**
+     * Etkinliği soft-delete yapar.
+     * JPA delete() çağrısı @SQLDelete ile UPDATE is_deleted=true'ya dönüştürülür.
+     */
+    @Override
+    @Transactional
+    public void deleteEvent(UUID id) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
+        eventRepository.delete(event);
+        log.info("Event soft-deleted with id=[{}]", id);
+    }
+}
+
