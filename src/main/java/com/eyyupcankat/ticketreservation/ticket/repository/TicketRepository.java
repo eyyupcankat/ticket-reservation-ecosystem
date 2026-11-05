@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,11 +17,19 @@ import java.util.UUID;
 @Repository
 public interface TicketRepository extends JpaRepository<Ticket, UUID> {
 
+    List<Ticket> findByUserId(UUID userId);
+
     Page<Ticket> findByUserId(UUID userId, Pageable pageable);
+
+    List<Ticket> findByEventId(UUID eventId);
+
+    Page<Ticket> findByEventId(UUID eventId, Pageable pageable);
 
     Optional<Ticket> findBySeatId(UUID seatId);
 
     Optional<Ticket> findByQrCodeHash(String qrCodeHash);
+
+    List<Ticket> findByStatus(TicketStatus status);
 
     Page<Ticket> findByEventIdAndStatus(UUID eventId, TicketStatus status, Pageable pageable);
 

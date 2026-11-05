@@ -15,6 +15,8 @@ import java.util.UUID;
 @Repository
 public interface VenueRepository extends JpaRepository<Venue, UUID> {
 
+    Optional<Venue> findByName(String name);
+
     Optional<Venue> findByNameIgnoreCase(String name);
 
     boolean existsByNameIgnoreCase(String name);

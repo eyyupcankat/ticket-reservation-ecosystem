@@ -12,8 +12,10 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -50,6 +52,7 @@ public class Event extends BaseEntity {
     @Column(name = "date", nullable = false)
     private LocalDateTime date;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "event_details", columnDefinition = "jsonb")
     private String eventDetails;
 

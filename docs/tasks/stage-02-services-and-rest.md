@@ -49,10 +49,10 @@ Bu aşamada:
 - [x] **Mapper Unit Testleri:** `UserMapperTest`, `VenueMapperTest`, `EventMapperTest`, `SeatMapperTest`, `TicketMapperTest`.
 
 ### Görev 2.5: Repository Katmanı
-- [ ] Spring Data JPA interface'lerinin oluşturulması: `UserRepository`, `VenueRepository`, `EventRepository`, `SeatRepository`, `TicketRepository`, `OutboxEventRepository`.
-- [ ] MongoDB Repository: `MongoVenueMapRepository`.
-- [ ] JPQL/Derived query metotlarının (`findByEmail`, `findByEventId`, `findByStatus`, `findByVenueId`) yazılması.
-- [ ] **Repository Testleri (`@DataJpaTest`):** Özel sorguların, Soft Delete filtrelemesinin ve indekslerin doğrulanması.
+- [x] Spring Data JPA interface'lerinin oluşturulması: `UserRepository`, `VenueRepository`, `EventRepository`, `SeatRepository`, `TicketRepository`, `OutboxEventRepository`.
+- [x] MongoDB Repository: `MongoVenueMapRepository`.
+- [x] JPQL/Derived query metotlarının (`findByEmail`, `findByEventId`, `findByStatus`, `findByVenueId`) yazılması.
+- [x] **Repository Testleri (`@DataJpaTest`):** Özel sorguların, Soft Delete filtrelemesinin ve indekslerin doğrulanması.
 
 ### Görev 2.6: Servis Katmanı ve TDD (Unit Tests)
 - [ ] Servis arayüzleri ve implementasyonları: `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService`.
