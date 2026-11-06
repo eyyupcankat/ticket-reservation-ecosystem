@@ -30,6 +30,10 @@ public enum MessageType {
     CONCURRENCY_OPTIMISTIC_LOCK("4004",
             "A concurrent modification conflict occurred for seat '%s'. Please retry your request.",
             HttpStatus.CONFLICT),
+    INVALID_SEAT_GENERATION_REQUEST("4005", "Invalid seat generation request: %s", HttpStatus.BAD_REQUEST),
+    SEATS_ALREADY_GENERATED("4006", "Seats have already been generated for event id '%s'.", HttpStatus.CONFLICT),
+    VENUE_CAPACITY_EXCEEDED("4007", "Requested seats count (%d) exceeds venue capacity (%d) for venue '%s'.",
+            HttpStatus.BAD_REQUEST),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),

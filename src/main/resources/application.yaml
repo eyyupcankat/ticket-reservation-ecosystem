@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/ticketdb}
+    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/ticketdb?reWriteBatchedInserts=true}
     username: ${POSTGRES_USER:postgres}
     password: ${POSTGRES_PASSWORD:postgres123}
     driver-class-name: org.postgresql.Driver

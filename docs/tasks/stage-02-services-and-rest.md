@@ -69,8 +69,8 @@ Bu aşamada:
 - [x] 50.000 koltuklu JSON salon krokisi kayıt ve getirme iş kurallarının test edilmesi.
 
 ### Görev 2.9: Toplu Koltuk Üretimi (Bulk Seat Generation)
-- [ ] `SeatGenerationService` implementasyonu (`JdbcTemplate.batchUpdate()` ile 1.000'lik paketler halinde optimize SQL batch insert).
-- [ ] 5.000 koltuklu toplu üretim için süre ve veri bütünlüğü doğrulama testi.
+- [x] `SeatGenerationService` implementasyonu (`JdbcTemplate.batchUpdate()` ile 1.000'lik paketler halinde optimize SQL batch insert).
+- [x] 50.000 koltuklu toplu üretim için süre ve veri bütünlüğü doğrulama testi.
 
 ### Görev 2.10: Sayfalama ve Dinamik Filtreleme (Specification)
 - [ ] `EventSpecification` sınıfının yazılması (tarih aralığı, şehir, organizatör, durum, onay rozeti).

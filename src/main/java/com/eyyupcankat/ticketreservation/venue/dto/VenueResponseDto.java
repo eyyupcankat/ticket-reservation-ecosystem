@@ -23,6 +23,7 @@ public class VenueResponseDto {
     private String name;
     private String city;
     private String address;
+    private Integer capacity;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

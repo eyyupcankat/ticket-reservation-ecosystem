@@ -171,7 +171,7 @@ com.eyyupcankat.ticketreservation
 - [ ] **Asenkron İade (Refund) Süreci:** İade butonuna basıldığında bilet sadece statü değiştirmeyecek (`REFUND_PENDING`). Arka planda ödeme servisiyle konuşup sonucu statüye yansıtacak asenkron akış tasarlanacak.
 - [ ] **AOP Tabanlı Idempotency:** Ödeme (`/purchase`) ve iade (`/refund`) uçlarında çift tıklama ve ağ kesintisi kaynaklı mükerrer bilet/çekim riskleri `@Idempotent` + Redis ile tamamen önlenecek.
 - [ ] **Transactional Outbox & Dual-Write Güvenliği:** DB commit olup Kafka çöktüğünde mesaj kaybını önlemek için doğrudan Kafka çağrısı yerine Outbox tablosu + Scheduler Poller mimarisi uygulanacak.
-- [ ] **Toplu Koltuk Üretimi (Batch Insert):** 50.000 koltuk JPA ile tek tek `save()` edilmeyecek; `JdbcTemplate.batchUpdate()` ile optimize SQL batch'i olarak basılacak.
+- [x] **Toplu Koltuk Üretimi (Batch Insert):** 50.000 koltuk JPA ile tek tek `save()` edilmeyecek; `JdbcTemplate.batchUpdate()` ile optimize SQL batch'i olarak basılacak.
 - [ ] **JPA Auditing (Email Bazlı):** Kayıtların kim tarafından oluşturulduğu/değiştirildiği `AuditorAware<String>` ile kullanıcı emaili olarak tutulacak.
 - [ ] **Soft Delete Politikası:** Silme işlemlerinde FK bütünlüğünü korumak adına `@SQLDelete` ve `@SQLRestriction` ile mantıksal silme uygulanacak.
 
@@ -196,7 +196,7 @@ com.eyyupcankat.ticketreservation
 * [x] **2.6 Servis Katmanı ve TDD (Unit Tests):** `UserService`, `VenueService`, `EventService`, `SeatService`, `TicketService` iş mantıklarının kurulması ve JUnit 5 + Mockito unit testlerinin yazılması.
 * [x] **2.7 REST Controller Katmanı (ve MockMvc Testleri):** `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets` uçlarının yazılması ve `@WebMvcTest` ile test edilmesi.
 * [x] **2.8 MongoDB Salon Krokisi Servis Katmanı:** `MongoVenueSeatMap` dökümanı, `MongoVenueMapRepository` ve `VenueSeatMapService` ile 50.000 koltuklu JSON salon krokilerinin kaydedilmesi ve getirilmesi uçları (`/api/v1/venues/{id}/seat-map`) ve testleri.
-* [ ] **2.9 Toplu Koltuk Üretimi (Bulk Seat Generation):** `SeatGenerationService` ile `JdbcTemplate.batchUpdate()` kullanılarak 50.000 koltuğun optimize SQL batch ile veritabanına basılması ve performans/bütünlük testi.
+* [x] **2.9 Toplu Koltuk Üretimi (Bulk Seat Generation):** `SeatGenerationService` ile `JdbcTemplate.batchUpdate()` kullanılarak 50.000 koltuğun optimize SQL batch ile veritabanına basılması ve performans/bütünlük testi.
 * [ ] **2.10 Sayfalama ve Dinamik Filtreleme (Specification):** `EventSpecification` (tarih, şehir, kategori, durum, onay rozeti dinamik filtreleri) ile sayfalanmış (`PageResponse<EventResponseDto>`) `/api/v1/events` endpoint testi.
 * [ ] **2.11 Geliştirme Verisi Tohumlama (DataInitializer):** `DataInitializer` (`@Profile("dev")` `CommandLineRunner`) ile 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 konser verisinin otomatik tohumlanması.
 * [ ] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.

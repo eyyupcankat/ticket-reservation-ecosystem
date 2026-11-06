@@ -4,8 +4,13 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateRequestDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateResponseDto;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatRowSpecDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatSectionSpecDto;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
+import com.eyyupcankat.ticketreservation.seat.service.SeatGenerationService;
 import com.eyyupcankat.ticketreservation.seat.service.SeatService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +23,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -31,6 +37,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -46,6 +53,9 @@ class SeatControllerTest {
 
     @Mock
     private SeatService seatService;
+
+    @Mock
+    private SeatGenerationService seatGenerationService;
 
     @InjectMocks
     private SeatController seatController;
@@ -163,6 +173,180 @@ class SeatControllerTest {
         mockMvc.perform(get("/api/v1/seats/by-event/{eventId}/available-count", eventId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload", is(0)));
+    }
+
+    // ─── POST /api/v1/seats/bulk ────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("POST /seats/bulk: Geçerli parametrelerle 201 CREATED ve üretim özeti döner")
+    void generateBulkSeats_WithValidPayload_ShouldReturn201() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(eventId)
+                .totalSeats(1000)
+                .basePrice(BigDecimal.valueOf(150.00))
+                .seatCodePrefix("A")
+                .build();
+
+        SeatBulkCreateResponseDto response = SeatBulkCreateResponseDto.builder()
+                .eventId(eventId)
+                .generatedCount(1000)
+                .message("Successfully generated 1000 seats")
+                .build();
+
+        given(seatGenerationService.generateSeats(any(SeatBulkCreateRequestDto.class))).willReturn(response);
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is(201)))
+                .andExpect(jsonPath("$.payload.eventId", is(eventId.toString())))
+                .andExpect(jsonPath("$.payload.generatedCount", is(1000)))
+                .andExpect(jsonPath("$.payload.message").exists());
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Bölüm/kategori bazlı geçerli payload ile 201 CREATED döner")
+    void generateBulkSeats_WithSectionsPayload_ShouldReturn201() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(eventId)
+                .sections(List.of(
+                        SeatSectionSpecDto.builder()
+                                .sectionCode("VIP")
+                                .rowCount(5)
+                                .seatsPerRow(10)
+                                .price(BigDecimal.valueOf(500.00))
+                                .build()
+                ))
+                .build();
+
+        SeatBulkCreateResponseDto response = SeatBulkCreateResponseDto.builder()
+                .eventId(eventId)
+                .generatedCount(50)
+                .message("Successfully generated 50 seats")
+                .build();
+
+        given(seatGenerationService.generateSeats(any(SeatBulkCreateRequestDto.class))).willReturn(response);
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is(201)))
+                .andExpect(jsonPath("$.payload.eventId", is(eventId.toString())))
+                .andExpect(jsonPath("$.payload.generatedCount", is(50)));
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Null eventId ile 400 Bad Request döner")
+    void generateBulkSeats_WithNullEventId_ShouldReturn400() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(null)
+                .totalSeats(10)
+                .basePrice(BigDecimal.valueOf(100.00))
+                .build();
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.message.eventId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Servis SEATS_ALREADY_GENERATED fırlattığında 409 Conflict döner")
+    void generateBulkSeats_WhenSeatsAlreadyGenerated_ShouldReturn409() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(eventId)
+                .totalSeats(10)
+                .basePrice(BigDecimal.valueOf(100.00))
+                .build();
+
+        given(seatGenerationService.generateSeats(any(SeatBulkCreateRequestDto.class)))
+                .willThrow(new BaseException(MessageType.SEATS_ALREADY_GENERATED, eventId.toString()));
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("4006")));
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Mekan kapasitesi aşıldığında 400 Bad Request döner")
+    void generateBulkSeats_WhenVenueCapacityExceeded_ShouldReturn400() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(eventId)
+                .totalSeats(5000)
+                .basePrice(BigDecimal.valueOf(100.00))
+                .build();
+
+        given(seatGenerationService.generateSeats(any(SeatBulkCreateRequestDto.class)))
+                .willThrow(new BaseException(MessageType.VENUE_CAPACITY_EXCEEDED, 5000, 1000, "Main Hall"));
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("4007")));
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Sıfır koltuk adedi veya null eventId ile 400 Bad Request döner")
+    void generateBulkSeats_WithInvalidPayload_ShouldReturn400() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(null) // null eventId
+                .totalSeats(0)  // min is 1
+                .basePrice(BigDecimal.ZERO) // min is > 0
+                .build();
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.message.eventId").exists())
+                .andExpect(jsonPath("$.message.totalSeats").exists())
+                .andExpect(jsonPath("$.message.basePrice").exists());
+    }
+
+    @Test
+    @DisplayName("POST /seats/bulk: Değişken koltuk sayılı satırlar (Amfitiyatro) ile 201 CREATED döner")
+    void generateBulkSeats_WithVariableRowsAmphitheater_ShouldReturn201() throws Exception {
+        SeatBulkCreateRequestDto request = SeatBulkCreateRequestDto.builder()
+                .eventId(eventId)
+                .sections(List.of(
+                        SeatSectionSpecDto.builder()
+                                .sectionCode("ORCHESTRA")
+                                .price(BigDecimal.valueOf(300.00))
+                                .rows(List.of(
+                                        SeatRowSpecDto.builder().rowLabel("A").seatCount(10).build(),
+                                        SeatRowSpecDto.builder().rowLabel("B").seatCount(12).build(),
+                                        SeatRowSpecDto.builder().rowLabel("C").seatCount(14).price(BigDecimal.valueOf(350.00)).build()
+                                ))
+                                .build()
+                ))
+                .build();
+
+        SeatBulkCreateResponseDto response = SeatBulkCreateResponseDto.builder()
+                .eventId(eventId)
+                .generatedCount(36)
+                .message("Successfully generated 36 seats")
+                .build();
+
+        given(seatGenerationService.generateSeats(any(SeatBulkCreateRequestDto.class))).willReturn(response);
+
+        mockMvc.perform(post("/api/v1/seats/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is(201)))
+                .andExpect(jsonPath("$.payload.generatedCount", is(36)));
     }
 }
 
