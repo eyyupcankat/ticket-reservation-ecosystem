@@ -60,9 +60,9 @@ Bu aşamada:
 - [x] **TDD / Unit Tests:** Her servis için JUnit 5 ve Mockito ile `UserServiceTest`, `VenueServiceTest`, `EventServiceTest`, `SeatServiceTest`, `TicketServiceTest` yazılması.
 
 ### Görev 2.7: REST Controller Katmanı
-- [ ] Controller uçları: `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets`.
-- [ ] `@Valid` anotasyonlarının eklenmesi, doğrudan DTO dönüşü (Zarflama `GlobalResponseHandler` tarafından).
-- [ ] **Controller Slice Testleri (`@WebMvcTest` / MockMvc):** Endpoint'lerin DTO doğrulama, HTTP status ve response format testleri.
+- [x] Controller uçları: `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets`.
+- [x] `@Valid` anotasyonlarının eklenmesi, doğrudan DTO dönüşü (Zarflama `GlobalResponseHandler` tarafından).
+- [x] **Controller Slice Testleri (`@WebMvcTest` / MockMvc):** Endpoint'lerin DTO doğrulama, HTTP status ve response format testleri.
 
 ### Görev 2.8: MongoDB Salon Krokisi Servis Katmanı
 - [ ] `VenueSeatMapService` ve `VenueSeatMapController` (`/api/v1/venues/{id}/seat-map`) yazılması.

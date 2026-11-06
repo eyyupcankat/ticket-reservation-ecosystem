@@ -1,0 +1,238 @@
+package com.eyyupcankat.ticketreservation.user.controller;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.eyyupcankat.ticketreservation.user.service.UserService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * UserController MockMvc Slice Testleri.
+ *
+ * <p>Test stratejisi:
+ * - standaloneSetup: Spring context başlatılmaz → Hızlı, izole testler.
+ * - GlobalExceptionHandler + GlobalResponseHandler eklenir → Gerçek hata ve yanıt zarflama davranışı.
+ * - PageableHandlerMethodArgumentResolver → Pageable parametrelerini çözümler.
+ * - Service katmanı @Mock ile izole edilir → Yalnızca HTTP katmanı test edilir.
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("UserController MockMvc Tests")
+class UserControllerTest {
+
+    private MockMvc mockMvc;
+    private ObjectMapper objectMapper;
+
+    @Mock
+    private UserService userService;
+
+    @InjectMocks
+    private UserController userController;
+
+    private UUID userId;
+    private UserResponseDto userResponseDto;
+
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper().findAndRegisterModules();
+
+        mockMvc = MockMvcBuilders.standaloneSetup(userController)
+                .setControllerAdvice(
+                        new GlobalExceptionHandler(),
+                        new GlobalResponseHandler(objectMapper)
+                )
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+
+        userId = UUID.randomUUID();
+        userResponseDto = UserResponseDto.builder()
+                .id(userId)
+                .email("test@example.com")
+                .role(Role.USER)
+                .isVerified(false)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    // ─── POST /api/v1/users ──────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("POST /users: Geçerli payload ile 201 CREATED ve ControllerResponse zarfı döner")
+    void createUser_WithValidPayload_ShouldReturn201() throws Exception {
+        UserCreateRequestDto request = UserCreateRequestDto.builder()
+                .email("test@example.com")
+                .password("pass123")
+                .build();
+
+        given(userService.createUser(any())).willReturn(userResponseDto);
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is(201)))
+                .andExpect(jsonPath("$.payload.email", is("test@example.com")))
+                .andExpect(jsonPath("$.payload.role", is("USER")))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    @DisplayName("POST /users: Blank email ile 400 ve alan bazlı validation hatası döner")
+    void createUser_WithBlankEmail_ShouldReturn400() throws Exception {
+        UserCreateRequestDto request = UserCreateRequestDto.builder()
+                .email("")
+                .password("pass123")
+                .build();
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.message.email").exists());
+    }
+
+    @Test
+    @DisplayName("POST /users: Kısa password ile 400 ve Size validation hatası döner")
+    void createUser_WithShortPassword_ShouldReturn400() throws Exception {
+        UserCreateRequestDto request = UserCreateRequestDto.builder()
+                .email("test@example.com")
+                .password("12")
+                .build();
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message.password").exists());
+    }
+
+    @Test
+    @DisplayName("POST /users: Mükerrer email ile 409 CONFLICT döner")
+    void createUser_WithDuplicateEmail_ShouldReturn409() throws Exception {
+        UserCreateRequestDto request = UserCreateRequestDto.builder()
+                .email("existing@example.com")
+                .password("pass123")
+                .build();
+
+        given(userService.createUser(any()))
+                .willThrow(new BaseException(MessageType.USER_ALREADY_EXISTS, "email", "existing@example.com"));
+
+        mockMvc.perform(post("/api/v1/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("2001")));
+    }
+
+    // ─── GET /api/v1/users/{id} ──────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /users/{id}: Mevcut kullanıcı 200 ile ControllerResponse zarfında döner")
+    void getUserById_WhenExists_ShouldReturn200() throws Exception {
+        given(userService.getUserById(userId)).willReturn(userResponseDto);
+
+        mockMvc.perform(get("/api/v1/users/{id}", userId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.id", is(userId.toString())))
+                .andExpect(jsonPath("$.payload.email", is("test@example.com")));
+    }
+
+    @Test
+    @DisplayName("GET /users/{id}: Olmayan ID ile 404 NOT_FOUND döner")
+    void getUserById_WhenNotFound_ShouldReturn404() throws Exception {
+        given(userService.getUserById(userId))
+                .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
+
+        mockMvc.perform(get("/api/v1/users/{id}", userId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    // ─── GET /api/v1/users/by-email ──────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /users/by-email: Mevcut email ile 200 döner")
+    void getUserByEmail_WhenExists_ShouldReturn200() throws Exception {
+        given(userService.getUserByEmail("test@example.com")).willReturn(userResponseDto);
+
+        mockMvc.perform(get("/api/v1/users/by-email").param("email", "test@example.com"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.email", is("test@example.com")));
+    }
+
+    // ─── GET /api/v1/users (paged) ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /users: Sayfalı kullanıcı listesi ControllerResponse+PageResponse formatında döner")
+    void getAllUsers_ShouldReturnPagedResponse() throws Exception {
+        PageRequest pageable = PageRequest.of(0, 10);
+        given(userService.getAllUsers(any()))
+                .willReturn(new PageImpl<>(List.of(userResponseDto), pageable, 1));
+
+        mockMvc.perform(get("/api/v1/users").param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.totalElements", is(1)))
+                .andExpect(jsonPath("$.payload.pageNumber", is(0)))
+                .andExpect(jsonPath("$.payload.pageSize", is(10)));
+    }
+
+    // ─── DELETE /api/v1/users/{id} ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("DELETE /users/{id}: Başarılı silme 204 NO_CONTENT döner")
+    void deleteUser_WhenExists_ShouldReturn204() throws Exception {
+        doNothing().when(userService).deleteUser(userId);
+
+        mockMvc.perform(delete("/api/v1/users/{id}", userId))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("DELETE /users/{id}: Olmayan ID ile 404 döner")
+    void deleteUser_WhenNotFound_ShouldReturn404() throws Exception {
+        doThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()))
+                .when(userService).deleteUser(userId);
+
+        mockMvc.perform(delete("/api/v1/users/{id}", userId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+}
+

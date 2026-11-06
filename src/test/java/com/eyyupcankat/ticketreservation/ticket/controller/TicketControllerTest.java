@@ -1,0 +1,317 @@
+package com.eyyupcankat.ticketreservation.ticket.controller;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
+import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
+import com.eyyupcankat.ticketreservation.ticket.service.TicketService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * TicketController MockMvc Slice Testleri.
+ *
+ * <p>Test Stratejisi:
+ * - MockMvc standaloneSetup kullanılarak izole HTTP katmanı testi yapılır.
+ * - GlobalExceptionHandler ve GlobalResponseHandler entegrasyonu ile yanıt zarflama
+ *   ve hata dönüşleri gerçekçi simüle edilir.
+ * - Satın alma, doğrulama (validation), hata yönetimi ve iade akışları test edilir.
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("TicketController MockMvc Tests")
+class TicketControllerTest {
+
+    private MockMvc mockMvc;
+    private ObjectMapper objectMapper;
+
+    @Mock
+    private TicketService ticketService;
+
+    @InjectMocks
+    private TicketController ticketController;
+
+    private UUID ticketId;
+    private UUID userId;
+    private UUID seatId;
+    private UUID eventId;
+    private TicketResponseDto ticketResponseDto;
+
+    @BeforeEach
+    void setUp() {
+        objectMapper = new ObjectMapper().findAndRegisterModules();
+
+        mockMvc = MockMvcBuilders.standaloneSetup(ticketController)
+                .setControllerAdvice(
+                        new GlobalExceptionHandler(),
+                        new GlobalResponseHandler(objectMapper)
+                )
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .build();
+
+        ticketId = UUID.randomUUID();
+        userId = UUID.randomUUID();
+        seatId = UUID.randomUUID();
+        eventId = UUID.randomUUID();
+
+        ticketResponseDto = TicketResponseDto.builder()
+                .id(ticketId)
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .eventName("Rock Concert")
+                .eventDate(LocalDateTime.now().plusDays(7))
+                .venueName("Zorlu PSM")
+                .seatCode("A-12")
+                .purchasePrice(BigDecimal.valueOf(350.00))
+                .qrCodeHash(UUID.randomUUID().toString())
+                .paymentTransId("mock-trans-123")
+                .status(TicketStatus.COMPLETED)
+                .createdAt(LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
+                .build();
+    }
+
+    // ─── POST /api/v1/tickets/purchase ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("POST /tickets/purchase: Geçerli payload ile 201 CREATED ve bilet bilgisi döner")
+    void purchaseTicket_WithValidPayload_ShouldReturn201() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class))).willReturn(ticketResponseDto);
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status", is(201)))
+                .andExpect(jsonPath("$.payload.id", is(ticketId.toString())))
+                .andExpect(jsonPath("$.payload.eventName", is("Rock Concert")))
+                .andExpect(jsonPath("$.payload.seatCode", is("A-12")))
+                .andExpect(jsonPath("$.payload.purchasePrice", is(350.00)))
+                .andExpect(jsonPath("$.payload.status", is("COMPLETED")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/purchase: userId null olduğunda 400 Bad Request döner")
+    void purchaseTicket_WithNullUserId_ShouldReturn400() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(null)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.message.userId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /tickets/purchase: seatId null olduğunda 400 Bad Request döner")
+    void purchaseTicket_WithNullSeatId_ShouldReturn400() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(null)
+                .eventId(eventId)
+                .build();
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message.seatId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /tickets/purchase: eventId null olduğunda 400 Bad Request döner")
+    void purchaseTicket_WithNullEventId_ShouldReturn400() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(null)
+                .build();
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message.eventId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /tickets/purchase: Rezerve koltuk için 409 Conflict döner")
+    void purchaseTicket_WhenSeatAlreadyReserved_ShouldReturn409() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
+                .willThrow(new BaseException(MessageType.SEAT_ALREADY_RESERVED, "A-12"));
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("4001")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/purchase: Kullanıcı bulunamadığında 404 Not Found döner")
+    void purchaseTicket_WhenUserNotFound_ShouldReturn404() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
+                .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
+
+        mockMvc.perform(post("/api/v1/tickets/purchase")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    // ─── GET /api/v1/tickets/{id} ────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /tickets/{id}: Mevcut bilet 200 OK döner")
+    void getTicketById_WhenExists_ShouldReturn200() throws Exception {
+        given(ticketService.getTicketById(ticketId)).willReturn(ticketResponseDto);
+
+        mockMvc.perform(get("/api/v1/tickets/{id}", ticketId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.id", is(ticketId.toString())))
+                .andExpect(jsonPath("$.payload.eventName", is("Rock Concert")))
+                .andExpect(jsonPath("$.payload.status", is("COMPLETED")));
+    }
+
+    @Test
+    @DisplayName("GET /tickets/{id}: Olmayan bilet 404 Not Found döner")
+    void getTicketById_WhenNotFound_ShouldReturn404() throws Exception {
+        given(ticketService.getTicketById(ticketId))
+                .willThrow(new BaseException(MessageType.TICKET_NOT_FOUND, "id", ticketId.toString()));
+
+        mockMvc.perform(get("/api/v1/tickets/{id}", ticketId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("5000")));
+    }
+
+    // ─── GET /api/v1/tickets/by-user/{userId} ────────────────────────────────────
+
+    @Test
+    @DisplayName("GET /tickets/by-user/{userId}: Kullanıcıya ait biletler sayfalı döner")
+    void getTicketsByUserId_ShouldReturnPagedResponse() throws Exception {
+        given(ticketService.getTicketsByUserId(eq(userId), any()))
+                .willReturn(new PageImpl<>(List.of(ticketResponseDto), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get("/api/v1/tickets/by-user/{userId}", userId)
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.content[0].userId", is(userId.toString())))
+                .andExpect(jsonPath("$.payload.totalElements", is(1)));
+    }
+
+    // ─── GET /api/v1/tickets/by-event/{eventId} ──────────────────────────────────
+
+    @Test
+    @DisplayName("GET /tickets/by-event/{eventId}: Etkinliğe ait biletler sayfalı döner")
+    void getTicketsByEventId_ShouldReturnPagedResponse() throws Exception {
+        given(ticketService.getTicketsByEventId(eq(eventId), any()))
+                .willReturn(new PageImpl<>(List.of(ticketResponseDto), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get("/api/v1/tickets/by-event/{eventId}", eventId)
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.content[0].eventId", is(eventId.toString())))
+                .andExpect(jsonPath("$.payload.totalElements", is(1)));
+    }
+
+    // ─── POST /api/v1/tickets/{id}/refund ────────────────────────────────────────
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: COMPLETED bilet için iade başlatılır ve 200 OK döner")
+    void initiateRefund_WhenCompletedTicket_ShouldReturn200() throws Exception {
+        TicketResponseDto refundingTicket = TicketResponseDto.builder()
+                .id(ticketId)
+                .status(TicketStatus.REFUND_PENDING)
+                .build();
+
+        given(ticketService.initiateRefund(ticketId)).willReturn(refundingTicket);
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.status", is("REFUND_PENDING")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: COMPLETED olmayan bilet için 400 Bad Request döner")
+    void initiateRefund_WhenNotCompleted_ShouldReturn400() throws Exception {
+        given(ticketService.initiateRefund(ticketId))
+                .willThrow(new BaseException(MessageType.PAYMENT_FAILED, ticketId.toString(),
+                        "Only COMPLETED tickets can be refunded."));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode", is("5001")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: Olmayan bilet için 404 Not Found döner")
+    void initiateRefund_WhenTicketNotFound_ShouldReturn404() throws Exception {
+        given(ticketService.initiateRefund(ticketId))
+                .willThrow(new BaseException(MessageType.TICKET_NOT_FOUND, "id", ticketId.toString()));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("5000")));
+    }
+}
+
