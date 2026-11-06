@@ -10,6 +10,13 @@ public enum MessageType {
     HOSTNAME_NOT_RESOLVED("1001", "Service host '%s' could not be resolved. Please check network configuration.",
             HttpStatus.INTERNAL_SERVER_ERROR),
     DATA_INTEGRITY_VIOLATION("1002", "A data integrity constraint was violated: %s", HttpStatus.CONFLICT),
+    ACCESS_DENIED("1005", "You do not have permission to access this resource.", HttpStatus.FORBIDDEN),
+    UNAUTHORIZED("1006", "Full authentication is required to access this resource.", HttpStatus.UNAUTHORIZED),
+    TOKEN_EXPIRED("1007", "JWT token has expired. Please re-authenticate.", HttpStatus.UNAUTHORIZED),
+    INVALID_TOKEN("1008", "Invalid or malformed JWT token: %s", HttpStatus.UNAUTHORIZED),
+    AUTHENTICATION_ROLE_NOT_FOUND("1009", "User identity does not contain an assigned valid role.",
+            HttpStatus.FORBIDDEN),
+    INVALID_REFRESH_TOKEN("1010", "Invalid, expired, or malformed refresh token: %s", HttpStatus.UNAUTHORIZED),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),

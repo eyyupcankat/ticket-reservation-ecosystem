@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -156,6 +158,42 @@ public class GlobalExceptionHandler {
                 message,
                 request.getRequestURI());
         return ResponseEntity.badRequest().body(error);
+    }
+
+    /**
+     * Spring Security yetkilendirme (RBAC / @PreAuthorize) ihlallerini yakalar (403 Forbidden).
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiError<String>> handleAccessDeniedException(
+            AccessDeniedException ex, HttpServletRequest request) {
+
+        log.warn("Access denied on path [{}]: {}", request.getRequestURI(), ex.getMessage());
+
+        MessageType messageType = MessageType.ACCESS_DENIED;
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                messageType.getMessage(),
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    /**
+     * Spring Security kimlik doğrulama hatalarını yakalar (401 Unauthorized).
+     */
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiError<String>> handleAuthenticationException(
+            AuthenticationException ex, HttpServletRequest request) {
+
+        log.warn("Authentication failed on path [{}]: {}", request.getRequestURI(), ex.getMessage());
+
+        MessageType messageType = MessageType.UNAUTHORIZED;
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                messageType.getMessage(),
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
     }
 
     @ExceptionHandler(Exception.class)

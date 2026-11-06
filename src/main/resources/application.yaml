@@ -35,3 +35,9 @@ springdoc:
     enabled: true
     operations-sorter: method
     tags-sorter: alpha
+
+jwt:
+  secret-key: ${JWT_SECRET_KEY:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+  expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 dakika (900.000 ms)
+  refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:86400000} # 24 saat (86.400.000 ms)
+

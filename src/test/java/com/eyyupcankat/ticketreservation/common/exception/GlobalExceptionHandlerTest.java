@@ -120,6 +120,30 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message", is("An unexpected error occurred. Please try again later.")));
     }
 
+    @Test
+    @DisplayName("Should handle AccessDeniedException and return standard 403 ApiError")
+    void shouldHandleAccessDeniedException() throws Exception {
+        mockMvc.perform(get("/test/exception/access-denied"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.errorCode", is("1005")))
+                .andExpect(jsonPath("$.message", is("You do not have permission to access this resource.")))
+                .andExpect(jsonPath("$.path", is("/test/exception/access-denied")));
+    }
+
+    @Test
+    @DisplayName("Should handle AuthenticationException and return standard 401 ApiError")
+    void shouldHandleAuthenticationException() throws Exception {
+        mockMvc.perform(get("/test/exception/authentication"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status", is(401)))
+                .andExpect(jsonPath("$.errorCode", is("1006")))
+                .andExpect(jsonPath("$.message", is("Full authentication is required to access this resource.")))
+                .andExpect(jsonPath("$.path", is("/test/exception/authentication")));
+    }
+
     @RestController
     @RequestMapping("/test/exception")
     static class TestExceptionController {
@@ -150,6 +174,16 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/unhandled")
         public void throwUnhandled() {
             throw new RuntimeException("Unexpected database connection crash");
+        }
+
+        @GetMapping("/access-denied")
+        public void throwAccessDenied() {
+            throw new org.springframework.security.access.AccessDeniedException("User is not authorized for this resource");
+        }
+
+        @GetMapping("/authentication")
+        public void throwAuthentication() {
+            throw new org.springframework.security.authentication.BadCredentialsException("Invalid credentials provided");
         }
     }
 

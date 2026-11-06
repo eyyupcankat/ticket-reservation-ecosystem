@@ -202,7 +202,7 @@ com.eyyupcankat.ticketreservation
 * [x] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.
 
 ### 🎯 AŞAMA 3: Güvenlik, Denetim ve Rol Yönetimi (Security, RBAC & Auditing)
-* [ ] **3.1 Spring Security & JWT (ve Auth Testleri):** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu ve token generation/validation/filter birim testlerinin yazılması.
+* [x] **3.1 Spring Security & JWT (Access & Refresh Token Altyapısı):** `JwtProperties`, `JwtTokenProvider` (15 dk Access Token & 24 saat Refresh Token üretimi/doğrulaması), `JwtAuthenticationFilter`, `AuthEntryPointJwt`, `CustomAccessDeniedHandler` kurulumu ve TDD birim testlerinin yazılması.
 * [ ] **3.2 Rol Bazlı Erişim (RBAC ve 403 Testleri):** `USER`, `ORGANIZER`, `ADMIN` rolleri ve `@PreAuthorize` anotasyonlarının eklenip `@WithMockUser` ile 401/403 yetki testlerinin yazılması.
 * [ ] **3.3 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
 * [ ] **3.4 JPA Auditing (`AuditorAware` & Email):** `AuditorAwareImpl` ile o anki giriş yapmış kullanıcının email adresinin `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılmasının test edilmesi.

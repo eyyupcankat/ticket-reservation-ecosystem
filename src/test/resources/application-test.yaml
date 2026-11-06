@@ -21,3 +21,9 @@ spring:
     mongodb:
       uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
 
+jwt:
+  secret-key: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+  expiration-ms: 900000
+  refresh-expiration-ms: 86400000
+
+

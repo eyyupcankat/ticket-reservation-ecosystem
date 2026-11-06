@@ -21,6 +21,20 @@
     - A subtask CANNOT be checked off in `PROGRESS.md` or proposed for commit until its tests are implemented and `./mvnw test` passes with 0 errors.
 - **No Wallet Policy:** All ticket purchases connect directly to external payment gateways (Iyzico API). Do not create a wallet/balance entity.
 - **Clean Exception Handling:** Do not mix custom exception responses with standard error payloads. Map DB constraints cleanly via `@RestControllerAdvice`.
+- **Explicit Custom Exception Handling & Fail-Secure Rule (CRITICAL):**
+    - NEVER silently swallow security violations or errors with only `log.warn(...)` / `log.error(...)` while returning fallback defaults or proceeding with the request.
+    - Security operations must always **fail closed (fail-secure)**. If an identity has no role or an invalid role, or if a token is expired/malformed/tampered, an explicit custom exception (`BaseException` with appropriate `MessageType`) must be thrown or delegated to `HandlerExceptionResolver`. Never assign default roles (e.g. `Role.USER`) to invalid/missing credentials.
+- **Environment Variables & Secrets Management Rule (CRITICAL):**
+    - Sensitive credentials (JWT secrets, database passwords, API tokens) must NEVER have hardcoded fallback values in Java classes or configuration classes.
+    - Always enforce loading via `.env` / environment variables.
+    - Maintain a clean `.env.example` in the project root documenting all required keys. Instruct the user to populate `.env` via WSL 2 CLI.
+    - **Strict Privacy & Secret Protection (.aiignore Compliance):** The AI Agent MUST NEVER use file inspection tools to read, edit, or output contents of any file or pattern specified in `.aiignore` (including `.env`, `.env.local`, and private certificate/credential files such as `*.pem`, `*.key`). The Agent must always interact with `.env.example` only and instruct the user to configure secrets locally.
+- **Pedagogical Code Documentation Rule (CRITICAL):**
+    - The developer is a university student mastering enterprise backend architecture.
+    - Every newly created or modified core component, security filter, provider, handler, and critical service method MUST include rich, informative Javadoc and clear Turkish explanations detailing:
+      1. What the class/method does and why it exists in the architecture.
+      2. The flow of execution and handling of edge/error cases.
+      3. Method parameters and return values.
 
 ## 4. Context & Token Optimization Rule
 - Do not request to read the entire codebase unless explicitly instructed.

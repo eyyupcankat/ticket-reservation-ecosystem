@@ -15,38 +15,42 @@ Bu aşamada:
 ## 2. Alt Görevler (Sub-tasks)
 
 ### Görev 3.1: Spring Security Bağımlılıkları ve JWT Altyapısı (JWT Foundation)
-- [ ] 1. `pom.xml` konfigürasyonu:
+- [x] 1. `pom.xml` konfigürasyonu:
   - `org.springframework.boot:spring-boot-starter-security`
   - `org.springframework.security:spring-security-test`
   - `io.jsonwebtoken:jjwt-api:0.12.6`, `jjwt-impl:0.12.6`, `jjwt-jackson:0.12.6`
-- [ ] 2. `application.yaml` ve `application-test.yaml` içine JWT ayarlarının eklenmesi:
+- [x] 2. `application.yaml` ve `application-test.yaml` içine JWT ayarlarının eklenmesi:
   - `jwt.secret-key` (HMAC-SHA256 için en az 256-bit Base64/Hex anahtar)
-  - `jwt.expiration-ms` (Örn: 86400000 - 24 saat)
-- [ ] 3. `common.security.jwt.JwtProperties` sınıfı (`@ConfigurationProperties(prefix = "jwt")`).
-- [ ] 4. `common.security.jwt.JwtTokenProvider`:
-  - `generateToken(Authentication authentication)` / `generateToken(String email, Role role)`
-  - `getEmailFromToken(String token)`
-  - `getRoleFromToken(String token)`
-  - `validateToken(String token)` (ExpiredJwtException, MalformedJwtException, SignatureException, IllegalArgumentException yönetimi).
-- [ ] 5. `common.security.jwt.JwtAuthenticationFilter` (`OncePerRequestFilter`):
+  - `jwt.expiration-ms` (900000 - 15 dakika Access Token)
+  - `jwt.refresh-expiration-ms` (86400000 - 24 saat Refresh Token)
+- [x] 3. `common.security.jwt.JwtProperties` sınıfı (`@ConfigurationProperties(prefix = "jwt")`).
+- [x] 4. `common.security.jwt.JwtTokenProvider`:
+  - `generateAccessToken(Authentication authentication)` / `generateAccessToken(String email, Role role)` (15 dk)
+  - `generateRefreshToken(String email)` (7 gün, type = REFRESH)
+  - `validateTokenOrThrow(String token)` (Fail-Secure istisna yönetimi)
+  - `validateRefreshTokenOrThrow(String token)` (Tip ve imza denetimi)
+  - `getEmailFromToken(String token)` ve `getRoleFromToken(String token)`
+- [x] 5. `common.security.jwt.JwtAuthenticationFilter` (`OncePerRequestFilter`):
   - HTTP `Authorization: Bearer <token>` başlığının okunması.
   - Token geçerliyse `UserDetailsService` ile kullanıcının yüklenmesi ve `SecurityContextHolder.getContext().setAuthentication(...)` kaydı.
-- [ ] 6. `common.security.handler.AuthEntryPointJwt` (`AuthenticationEntryPoint`):
+  - Filtre seviyesindeki istisnaların `HandlerExceptionResolver` ile `GlobalExceptionHandler`'a yönlendirilmesi.
+- [x] 6. `common.security.handler.AuthEntryPointJwt` (`AuthenticationEntryPoint`):
   - 401 Unauthorized durumlarında `GlobalExceptionHandler` ile uyumlu standart `ApiError` formatında JSON yanıt dönülmesi.
-- [ ] 7. `common.security.handler.CustomAccessDeniedHandler` (`AccessDeniedHandler`):
+- [x] 7. `common.security.handler.CustomAccessDeniedHandler` (`AccessDeniedHandler`):
   - 403 Forbidden durumlarında `GlobalExceptionHandler` ile uyumlu standart `ApiError` formatında JSON yanıt dönülmesi.
-- [ ] 8. **TDD / Güvenlik Birim Testleri:**
-  - `JwtTokenProviderTest`: Token üretme, geçerli token doğrulama, süresi dolmuş token (expired) reddi, bozulmuş imza reddi ve claims ayrıştırma testleri.
-  - `JwtAuthenticationFilterTest`: Geçerli token ile SecurityContext doldurma, geçersiz/eksik token durumunda filtre zincirine müdahale etmeme testleri.
+- [x] 8. **TDD / Güvenlik Birim Testleri:**
+  - `JwtTokenProviderTest`: Access token üretimi, Refresh token üretimi, tip uyuşmazlığı kontrolü, süresi dolmuş token reddi, geçersiz imza ve claims testleri.
+  - `JwtAuthenticationFilterTest`: Geçerli token ile SecurityContext doldurma, geçersiz token durumunda HandlerExceptionResolver ile hata yönetimi testleri.
   - `AuthEntryPointJwtTest` & `CustomAccessDeniedHandlerTest`: 401 ve 403 hata formatlarının `ApiError` standart doğrulaması.
 
 ---
 
-### Görev 3.2: Kimlik Doğrulama Servisi ve Auth Controller (Authentication Flow)
+### Görev 3.2: Kimlik Doğrulama Servisi ve Auth Controller (Authentication Flow & Refresh Token)
 - [ ] 1. Kimlik Doğrulama DTO'ları:
   - `AuthLoginRequestDto` (`@NotBlank @Email String email`, `@NotBlank String password`)
   - `AuthRegisterRequestDto` (`@NotBlank @Email String email`, `@NotBlank @Size(min = 6) String password`, `Role role`)
-  - `AuthResponseDto` (`String token`, `String tokenType = "Bearer"`, `Long expiresIn`, `UserResponseDto user`)
+  - `RefreshTokenRequestDto` (`@NotBlank String refreshToken`)
+  - `AuthResponseDto` (`String accessToken`, `String refreshToken`, `String tokenType = "Bearer"`, `Long expiresIn`, `UserResponseDto user`)
 - [ ] 2. `common.security.service.CustomUserDetailsService` (`UserDetailsService`):
   - `loadUserByUsername(String email)`: `UserRepository.findByEmailIgnoreCase` ile kullanıcıyı çekip `org.springframework.security.core.userdetails.UserDetails` nesnesine dönüştürme.
 - [ ] 3. `user.service.AuthService` arayüzü ve `AuthServiceImpl`:
@@ -54,19 +58,23 @@ Bu aşamada:
     - E-posta mükerrerlik kontrolü (`existsByEmailIgnoreCase` -> `MessageType.USER_ALREADY_EXISTS`).
     - Parolanın `PasswordEncoder.encode(rawPassword)` ile hash'lenmesi.
     - `Role.ORGANIZER` ise `isVerified = false`, `Role.USER` ise `isVerified = true` olarak kaydedilmesi.
-    - Başarılı kayıt sonrası JWT üretimi ve `AuthResponseDto` dönüşü.
+    - Başarılı kayıt sonrası Access Token (15 dk) ve Refresh Token (7 gün) üretimi ve `AuthResponseDto` dönüşü.
   - `login(AuthLoginRequestDto)`:
     - `AuthenticationManager.authenticate(...)` ile kimlik denetimi (`BadCredentialsException` -> `MessageType.INVALID_CREDENTIALS`).
-    - JWT token üretimi ve `AuthResponseDto` dönüşü.
+    - Access Token ve Refresh Token üretimi ve `AuthResponseDto` dönüşü.
+  - `refreshToken(RefreshTokenRequestDto)`:
+    - Refresh token geçerlilik denetimi (`validateRefreshTokenOrThrow`).
+    - Kullanıcının veritabanından çekilmesi ve yeni bir Access Token üretilerek dönülmesi.
   - `getCurrentUser()`: O anki oturum açmış kullanıcı bilgilerinin döndürülmesi (`/api/v1/auth/me`).
 - [ ] 4. `user.controller.AuthController` (`/api/v1/auth`):
   - `POST /register`: Yeni kullanıcı/organizatör kaydı (`@Valid`).
-  - `POST /login`: Giriş yapma ve JWT token alma (`@Valid`).
+  - `POST /login`: Giriş yapma, Access & Refresh token alma (`@Valid`).
+  - `POST /refresh`: Refresh token ile yeni Access token alma (`@Valid`).
   - `GET /me`: Oturum açan kullanıcının kendi profilini getirmesi.
 - [ ] 5. **TDD / Birim ve Controller Testleri:**
   - `CustomUserDetailsServiceTest`: Başarılı kullanıcı yükleme ve bulunamama durumunda `UsernameNotFoundException` testi.
-  - `AuthServiceTest`: Başarılı register/login, mükerrer e-posta hatası, hatalı şifre kontrolü birim testleri (Mockito).
-  - `AuthControllerTest` (`@WebMvcTest`): `/register`, `/login` ve `/me` uçlarının MockMvc durum kodları ve JSON zarflama testleri.
+  - `AuthServiceTest`: Başarılı register/login/refresh, mükerrer e-posta hatası, geçersiz refresh token kontrolü birim testleri (Mockito).
+  - `AuthControllerTest` (`@WebMvcTest`): `/register`, `/login`, `/refresh` ve `/me` uçlarının MockMvc durum kodları ve JSON zarflama testleri.
 
 ---
 
