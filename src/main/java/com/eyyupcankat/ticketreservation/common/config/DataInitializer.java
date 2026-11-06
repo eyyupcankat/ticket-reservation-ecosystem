@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -44,6 +45,7 @@ public class DataInitializer implements CommandLineRunner {
     private final VenueRepository venueRepository;
     private final EventRepository eventRepository;
     private final MongoVenueMapRepository mongoVenueMapRepository;
+    private final PasswordEncoder passwordEncoder;
 
     @Override
     public void run(String... args) {
@@ -56,24 +58,24 @@ public class DataInitializer implements CommandLineRunner {
 
         log.info("Starting development data seeding for 'dev' profile...");
 
-        // 1. Kullanıcılar (1 Admin, 2 Organizatör)
+        // 1. Kullanıcılar (1 Admin, 2 Organizatör) - Parolalar BCrypt ile hash'lenir
         User admin = User.builder()
                 .email("admin@ticketreservation.com")
-                .password("admin123")
+                .password(passwordEncoder.encode("admin123"))
                 .role(Role.ADMIN)
                 .isVerified(true)
                 .build();
 
         User verifiedOrganizer = User.builder()
                 .email("organizer1@ticketreservation.com")
-                .password("org123")
+                .password(passwordEncoder.encode("org123"))
                 .role(Role.ORGANIZER)
                 .isVerified(true)
                 .build();
 
         User unverifiedOrganizer = User.builder()
                 .email("organizer2@ticketreservation.com")
-                .password("org123")
+                .password(passwordEncoder.encode("org123"))
                 .role(Role.ORGANIZER)
                 .isVerified(false)
                 .build();

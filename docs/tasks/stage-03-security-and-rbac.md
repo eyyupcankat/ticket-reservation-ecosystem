@@ -46,14 +46,14 @@ Bu aşamada:
 ---
 
 ### Görev 3.2: Kimlik Doğrulama Servisi ve Auth Controller (Authentication Flow & Refresh Token)
-- [ ] 1. Kimlik Doğrulama DTO'ları:
+- [x] 1. Kimlik Doğrulama DTO'ları:
   - `AuthLoginRequestDto` (`@NotBlank @Email String email`, `@NotBlank String password`)
   - `AuthRegisterRequestDto` (`@NotBlank @Email String email`, `@NotBlank @Size(min = 6) String password`, `Role role`)
   - `RefreshTokenRequestDto` (`@NotBlank String refreshToken`)
   - `AuthResponseDto` (`String accessToken`, `String refreshToken`, `String tokenType = "Bearer"`, `Long expiresIn`, `UserResponseDto user`)
-- [ ] 2. `common.security.service.CustomUserDetailsService` (`UserDetailsService`):
+- [x] 2. `common.security.service.CustomUserDetailsService` (`UserDetailsService`):
   - `loadUserByUsername(String email)`: `UserRepository.findByEmailIgnoreCase` ile kullanıcıyı çekip `org.springframework.security.core.userdetails.UserDetails` nesnesine dönüştürme.
-- [ ] 3. `user.service.AuthService` arayüzü ve `AuthServiceImpl`:
+- [x] 3. `user.service.AuthService` arayüzü ve `AuthServiceImpl`:
   - `register(AuthRegisterRequestDto)`:
     - E-posta mükerrerlik kontrolü (`existsByEmailIgnoreCase` -> `MessageType.USER_ALREADY_EXISTS`).
     - Parolanın `PasswordEncoder.encode(rawPassword)` ile hash'lenmesi.
@@ -66,12 +66,12 @@ Bu aşamada:
     - Refresh token geçerlilik denetimi (`validateRefreshTokenOrThrow`).
     - Kullanıcının veritabanından çekilmesi ve yeni bir Access Token üretilerek dönülmesi.
   - `getCurrentUser()`: O anki oturum açmış kullanıcı bilgilerinin döndürülmesi (`/api/v1/auth/me`).
-- [ ] 4. `user.controller.AuthController` (`/api/v1/auth`):
+- [x] 4. `user.controller.AuthController` (`/api/v1/auth`):
   - `POST /register`: Yeni kullanıcı/organizatör kaydı (`@Valid`).
   - `POST /login`: Giriş yapma, Access & Refresh token alma (`@Valid`).
   - `POST /refresh`: Refresh token ile yeni Access token alma (`@Valid`).
   - `GET /me`: Oturum açan kullanıcının kendi profilini getirmesi.
-- [ ] 5. **TDD / Birim ve Controller Testleri:**
+- [x] 5. **TDD / Birim ve Controller Testleri:**
   - `CustomUserDetailsServiceTest`: Başarılı kullanıcı yükleme ve bulunamama durumunda `UsernameNotFoundException` testi.
   - `AuthServiceTest`: Başarılı register/login/refresh, mükerrer e-posta hatası, geçersiz refresh token kontrolü birim testleri (Mockito).
   - `AuthControllerTest` (`@WebMvcTest`): `/register`, `/login`, `/refresh` ve `/me` uçlarının MockMvc durum kodları ve JSON zarflama testleri.

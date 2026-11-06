@@ -21,6 +21,8 @@ public enum MessageType {
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     USER_ALREADY_EXISTS("2001", "A user with %s '%s' already exists.", HttpStatus.CONFLICT),
+    ORGANIZER_NOT_VERIFIED("2004", "Organizer account is not verified by admin yet.", HttpStatus.FORBIDDEN),
+    INVALID_CREDENTIALS("2005", "Invalid email or password.", HttpStatus.UNAUTHORIZED),
 
     // 3xxx – Event
     EVENT_NOT_FOUND("3000", "Event with %s '%s' was not found.", HttpStatus.NOT_FOUND),

@@ -203,10 +203,11 @@ com.eyyupcankat.ticketreservation
 
 ### 🎯 AŞAMA 3: Güvenlik, Denetim ve Rol Yönetimi (Security, RBAC & Auditing)
 * [x] **3.1 Spring Security & JWT (Access & Refresh Token Altyapısı):** `JwtProperties`, `JwtTokenProvider` (15 dk Access Token & 24 saat Refresh Token üretimi/doğrulaması), `JwtAuthenticationFilter`, `AuthEntryPointJwt`, `CustomAccessDeniedHandler` kurulumu ve TDD birim testlerinin yazılması.
-* [ ] **3.2 Rol Bazlı Erişim (RBAC ve 403 Testleri):** `USER`, `ORGANIZER`, `ADMIN` rolleri ve `@PreAuthorize` anotasyonlarının eklenip `@WithMockUser` ile 401/403 yetki testlerinin yazılması.
-* [ ] **3.3 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
-* [ ] **3.4 JPA Auditing (`AuditorAware` & Email):** `AuditorAwareImpl` ile o anki giriş yapmış kullanıcının email adresinin `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılmasının test edilmesi.
-* [ ] **3.5 CORS ve Web Güvenlik Başlıkları:** `CorsConfigurationSource` ve Security Headers (`CSP`, `HSTS`, `Frame-Options`) ayarlarının yapılması.
+* [x] **3.2 Kimlik Doğrulama Servisi ve Auth Controller (Authentication Flow & Refresh Token):** Auth DTO'ları (`AuthLoginRequestDto`, `AuthRegisterRequestDto`, `RefreshTokenRequestDto`, `AuthResponseDto`), `CustomUserDetailsService`, `AuthService` & `AuthServiceImpl`, `AuthController` (`/register`, `/login`, `/refresh`, `/me`), BCrypt parola hashleme ve kapsamlı MockMvc/Unit testlerinin yazılması.
+* [ ] **3.3 Rol Bazlı Erişim (RBAC ve 403 Testleri):** `USER`, `ORGANIZER`, `ADMIN` rolleri ve `@PreAuthorize` anotasyonlarının eklenip `@WithMockUser` ile 401/403 yetki testlerinin yazılması.
+* [ ] **3.4 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
+* [ ] **3.5 JPA Auditing (`AuditorAware` & Email):** `AuditorAwareImpl` ile o anki giriş yapmış kullanıcının email adresinin `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılmasının test edilmesi.
+* [ ] **3.6 CORS ve Web Güvenlik Başlıkları:** `CorsConfigurationSource` ve Security Headers (`CSP`, `HSTS`, `Frame-Options`) ayarlarının yapılması.
 
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
 * [ ] **4.1 State Pattern (ve Durum Geçiş Testleri):** Koltuk durum geçişlerinin (`AVAILABLE`, `LOCKED`, `SOLD`) State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması.

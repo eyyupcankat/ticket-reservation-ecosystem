@@ -17,6 +17,7 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.List;
 import java.util.UUID;
@@ -44,6 +45,9 @@ class DataInitializerTest {
     @Mock
     private MongoVenueMapRepository mongoVenueMapRepository;
 
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
     @InjectMocks
     private DataInitializer dataInitializer;
 
@@ -64,6 +68,7 @@ class DataInitializerTest {
     void shouldSeedAllDataWhenDatabaseIsEmpty() {
         // GIVEN
         given(userRepository.existsByEmailIgnoreCase("admin@ticketreservation.com")).willReturn(false);
+        given(passwordEncoder.encode(any())).willReturn("$2a$12$hashedPassword");
 
         UUID adminId = UUID.randomUUID();
         UUID org1Id = UUID.randomUUID();
