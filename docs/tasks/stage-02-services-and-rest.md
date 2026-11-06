@@ -90,7 +90,7 @@ Bu aşamada:
 - [x] 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 büyük konser verisinin otomatik tohumlanması.
 
 ### Görev 2.12: Swagger / OpenAPI Dokümantasyonu
-- [ ] `springdoc-openapi-starter-webmvc-ui` entegrasyonu ve `OpenApiConfig.java` ile API dokümantasyonu.
+- [x] `springdoc-openapi-starter-webmvc-ui` entegrasyonu ve `OpenApiConfig.java` ile API dokümantasyonu.
 
 ---
 

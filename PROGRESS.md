@@ -199,7 +199,7 @@ com.eyyupcankat.ticketreservation
 * [x] **2.9 Toplu Koltuk Üretimi (Bulk Seat Generation):** `SeatGenerationService` ile `JdbcTemplate.batchUpdate()` kullanılarak 50.000 koltuğun optimize SQL batch ile veritabanına basılması ve performans/bütünlük testi.
 * [x] **2.10 Sayfalama ve Dinamik Filtreleme (Specification & Criteria API):** `EventFilterRequestDto`, `EventSpecification` (büyük/küçük harf duyarsız isim/mekan, esnek tarih aralığı, statü, organizatör, onay filtreleri) ve sayfalanmış (`PageResponse<EventResponseDto>`) `/api/v1/events` ucu ile kapsamlı testleri.
 * [x] **2.11 Geliştirme Verisi Tohumlama (DataInitializer):** `DataInitializer` (`@Profile("dev")` `CommandLineRunner`) ile 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 konser verisinin otomatik tohumlanması.
-* [ ] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.
+* [x] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.
 
 ### 🎯 AŞAMA 3: Güvenlik, Denetim ve Rol Yönetimi (Security, RBAC & Auditing)
 * [ ] **3.1 Spring Security & JWT (ve Auth Testleri):** `SecurityConfig`, `JwtAuthenticationFilter`, `JwtTokenProvider` kurulumu ve token generation/validation/filter birim testlerinin yazılması.

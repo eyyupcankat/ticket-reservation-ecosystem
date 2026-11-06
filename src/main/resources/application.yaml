@@ -7,6 +7,7 @@ spring:
     password: ${POSTGRES_PASSWORD:postgres123}
     driver-class-name: org.postgresql.Driver
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: true
@@ -24,3 +25,13 @@ spring:
   data:
     mongodb:
       uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operations-sorter: method
+    tags-sorter: alpha
