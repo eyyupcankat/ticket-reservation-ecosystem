@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.event.service;
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
@@ -21,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +32,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -248,6 +251,30 @@ class EventServiceTest {
         // THEN
         assertThat(result.getTotalElements()).isEqualTo(1);
         assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
+    }
+
+    // ─── searchEvents ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("searchEvents: Dinamik filtre ile repository.findAll(Specification, Pageable) çağrılır ve DTO haritalanır")
+    void searchEvents_ShouldDelegateToRepositoryAndReturnPagedDtos() {
+        // GIVEN
+        PageRequest pageable = PageRequest.of(0, 10);
+        EventFilterRequestDto filter = EventFilterRequestDto.builder()
+                .name("Rock")
+                .status(EventStatus.PUBLISHED)
+                .build();
+        Page<Event> page = new PageImpl<>(List.of(eventEntity), pageable, 1);
+        given(eventRepository.findAll(any(Specification.class), eq(pageable))).willReturn(page);
+        given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+
+        // WHEN
+        Page<EventResponseDto> result = eventService.searchEvents(filter, pageable);
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
+        verify(eventRepository).findAll(any(Specification.class), eq(pageable));
     }
 
     // ─── deleteEvent ─────────────────────────────────────────────────────────────

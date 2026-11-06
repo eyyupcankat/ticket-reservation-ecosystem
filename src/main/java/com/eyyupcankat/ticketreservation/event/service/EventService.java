@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.event.service;
 
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import org.springframework.data.domain.Page;
@@ -42,6 +43,15 @@ public interface EventService {
      * @return sayfalı EventResponseDto listesi
      */
     Page<EventResponseDto> getAllEvents(Pageable pageable);
+
+    /**
+     * Dinamik filtre kriterlerine göre etkinlikleri sayfalı arar.
+     *
+     * @param filter   arama ve filtreleme kriterleri DTO'su (null olabilir)
+     * @param pageable sayfa bilgisi
+     * @return sayfalı EventResponseDto listesi
+     */
+    Page<EventResponseDto> searchEvents(EventFilterRequestDto filter, Pageable pageable);
 
     /**
      * Statüye göre etkinlikleri sayfalı getirir.

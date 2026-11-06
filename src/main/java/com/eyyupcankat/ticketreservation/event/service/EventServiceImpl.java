@@ -3,16 +3,19 @@ package com.eyyupcankat.ticketreservation.event.service;
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.event.specification.EventSpecification;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -83,6 +86,17 @@ public class EventServiceImpl implements EventService {
     @Transactional(readOnly = true)
     public Page<EventResponseDto> getAllEvents(Pageable pageable) {
         return eventRepository.findAll(pageable)
+                .map(eventMapper::toResponseDto);
+    }
+
+    /**
+     * Dinamik filtre kriterlerine göre etkinlikleri Criteria API Specification ile sayfalı sorgular.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<EventResponseDto> searchEvents(EventFilterRequestDto filter, Pageable pageable) {
+        Specification<Event> spec = EventSpecification.filterBy(filter);
+        return eventRepository.findAll(spec, pageable)
                 .map(eventMapper::toResponseDto);
     }
 

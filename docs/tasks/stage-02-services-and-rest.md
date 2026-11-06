@@ -72,9 +72,18 @@ Bu aşamada:
 - [x] `SeatGenerationService` implementasyonu (`JdbcTemplate.batchUpdate()` ile 1.000'lik paketler halinde optimize SQL batch insert).
 - [x] 50.000 koltuklu toplu üretim için süre ve veri bütünlüğü doğrulama testi.
 
-### Görev 2.10: Sayfalama ve Dinamik Filtreleme (Specification)
-- [ ] `EventSpecification` sınıfının yazılması (tarih aralığı, şehir, organizatör, durum, onay rozeti).
-- [ ] `/api/v1/events` ucunun `Pageable` ve `PageResponse<EventResponseDto>` ile dinamik arama testi.
+### Görev 2.10: Sayfalama ve Dinamik Filtreleme (Specification & Criteria API)
+- [x] `EventFilterRequestDto` arama/filtreleme kriter nesnesinin yazılması (`name`, `venueName`, `startDateFrom`, `startDateTo`, `status`, `userId`, `isVerified`).
+- [x] `EventSpecification` sınıfının Criteria API ile modüler ve tip güvenli şekilde yazılması:
+  - Büyük/küçük harf duyarsız metin araması (`cb.lower`, `%LIKE%` ile etkinlik adı ve mekan adı).
+  - Esnek tarih aralığı filtrelemesi (`greaterThanOrEqualTo`, `lessThanOrEqualTo` veya `between`).
+  - Statü (`EventStatus`), organizatör (`userId`) ve doğrulama rozeti (`isVerified`) dinamik predicate'leri.
+- [x] `EventService` ve `EventServiceImpl` katmanına `searchEvents(EventFilterRequestDto filter, Pageable pageable)` metodunun eklenmesi (`PageResponse<EventResponseDto>` dönüşü).
+- [x] `EventController` sınıfında `GET /api/v1/events` endpoint'inin filtre DTO'su ve `Pageable` desteğiyle güncellenmesi.
+- [x] **TDD / Test Katmanı:**
+  - `EventSpecificationTest` / `EventRepositoryTest` (`@DataJpaTest` ile tekli/çoklu dinamik filtre kombinasyonları testi).
+  - `EventServiceTest` (Service katmanı sayfalama ve MapStruct DTO dönüşüm birim testi).
+  - `EventControllerTest` (`@WebMvcTest` ile query parametreleri, sayfalama ve `GlobalResponseHandler` zarflama testi).
 
 ### Görev 2.11: Geliştirme Verisi Tohumlama (DataInitializer)
 - [ ] `@Profile("dev")` `DataInitializer` sınıfının (`CommandLineRunner`) yazılması.

@@ -1,7 +1,9 @@
 package com.eyyupcankat.ticketreservation.event.repository;
 
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
+import com.eyyupcankat.ticketreservation.event.specification.EventSpecification;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
@@ -176,5 +178,130 @@ class EventRepositoryTest {
                 .setParameter("id", persisted.getId())
                 .getSingleResult();
         assertThat(isDeleted).isTrue();
+    }
+
+    // ─── EventSpecification Tests ───────────────────────────────────────────────
+
+    @Test
+    @DisplayName("Specification: Case-insensitive isim ve mekan adı ile filtreleme doğru çalışır")
+    void shouldFilterEventsBySpecification_WithNameAndVenueNameCaseInsensitive() {
+        // Arrange
+        Event event1 = Event.builder()
+                .userId(organizer.getId())
+                .venueId(venue.getId())
+                .name("Metallica World Tour")
+                .venueName("Vodafone Park")
+                .date(LocalDateTime.now().plusDays(15))
+                .status(EventStatus.PUBLISHED)
+                .isVerified(true)
+                .build();
+
+        Event event2 = Event.builder()
+                .userId(organizer.getId())
+                .venueId(venue.getId())
+                .name("Coldplay Music of Spheres")
+                .venueName("Ataturk Olimpiyat")
+                .date(LocalDateTime.now().plusDays(20))
+                .status(EventStatus.PUBLISHED)
+                .isVerified(false)
+                .build();
+
+        entityManager.persist(event1);
+        entityManager.persist(event2);
+        entityManager.flush();
+        entityManager.clear();
+
+        EventFilterRequestDto filter = EventFilterRequestDto.builder()
+                .name("metallica")
+                .venueName("vodafone")
+                .build();
+
+        // Act
+        Page<Event> result = eventRepository.findAll(EventSpecification.filterBy(filter), PageRequest.of(0, 10));
+
+        // Assert
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0).getName()).isEqualTo("Metallica World Tour");
+    }
+
+    @Test
+    @DisplayName("Specification: Tarih aralığı, onay durumu ve statü kombinasyonu ile filtreleme")
+    void shouldFilterEventsBySpecification_WithDateRangeAndVerifiedAndStatus() {
+        // Arrange
+        LocalDateTime now = LocalDateTime.now();
+
+        Event event1 = Event.builder()
+                .userId(organizer.getId())
+                .name("Jazz Festival Day 1")
+                .date(now.plusDays(5))
+                .status(EventStatus.PUBLISHED)
+                .isVerified(true)
+                .build();
+
+        Event event2 = Event.builder()
+                .userId(organizer.getId())
+                .name("Jazz Festival Day 2")
+                .date(now.plusDays(25))
+                .status(EventStatus.PUBLISHED)
+                .isVerified(false)
+                .build();
+
+        Event event3 = Event.builder()
+                .userId(organizer.getId())
+                .name("Draft Jazz Event")
+                .date(now.plusDays(7))
+                .status(EventStatus.DRAFT)
+                .isVerified(true)
+                .build();
+
+        entityManager.persist(event1);
+        entityManager.persist(event2);
+        entityManager.persist(event3);
+        entityManager.flush();
+        entityManager.clear();
+
+        EventFilterRequestDto filter = EventFilterRequestDto.builder()
+                .startDateFrom(now.plusDays(1))
+                .startDateTo(now.plusDays(10))
+                .status(EventStatus.PUBLISHED)
+                .isVerified(true)
+                .build();
+
+        // Act
+        Page<Event> result = eventRepository.findAll(EventSpecification.filterBy(filter), PageRequest.of(0, 10));
+
+        // Assert
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0).getName()).isEqualTo("Jazz Festival Day 1");
+    }
+
+    @Test
+    @DisplayName("Specification: Boş filtre verildiğinde tüm aktif etkinlikler döner")
+    void shouldReturnAllActiveEventsWhenFilterIsEmpty() {
+        // Arrange
+        Event event1 = Event.builder()
+                .userId(organizer.getId())
+                .name("Event A")
+                .date(LocalDateTime.now().plusDays(2))
+                .status(EventStatus.PUBLISHED)
+                .build();
+
+        Event event2 = Event.builder()
+                .userId(organizer.getId())
+                .name("Event B")
+                .date(LocalDateTime.now().plusDays(4))
+                .status(EventStatus.DRAFT)
+                .build();
+
+        entityManager.persist(event1);
+        entityManager.persist(event2);
+        entityManager.flush();
+        entityManager.clear();
+
+        // Act
+        Page<Event> result = eventRepository.findAll(EventSpecification.filterBy(null), PageRequest.of(0, 10));
+
+        // Assert
+        assertThat(result.getContent()).hasSizeGreaterThanOrEqualTo(2);
     }
 }

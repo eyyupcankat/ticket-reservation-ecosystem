@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.event.controller;
 
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
@@ -11,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -63,11 +65,14 @@ public class EventController {
     }
 
     /**
-     * GET /api/v1/events?page=0&size=10 → Tüm etkinlikleri sayfalı listele.
+     * GET /api/v1/events?name=...&venueName=...&startDateFrom=...&status=...&page=0&size=10
+     * Dinamik filtre kriterlerine ve sayfalama parametrelerine göre etkinlikleri listeler.
      */
     @GetMapping
-    public PageResponse<EventResponseDto> getAllEvents(Pageable pageable) {
-        return PageResponse.of(eventService.getAllEvents(pageable));
+    public PageResponse<EventResponseDto> getAllEvents(
+            @ModelAttribute EventFilterRequestDto filter,
+            Pageable pageable) {
+        return PageResponse.of(eventService.searchEvents(filter, pageable));
     }
 
     /**

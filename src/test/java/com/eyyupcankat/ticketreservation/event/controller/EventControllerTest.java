@@ -5,6 +5,7 @@ import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
@@ -197,10 +198,28 @@ class EventControllerTest {
     @Test
     @DisplayName("GET /events: Sayfalı etkinlik listesi döner")
     void getAllEvents_ShouldReturnPagedResponse() throws Exception {
-        given(eventService.getAllEvents(any()))
+        given(eventService.searchEvents(any(), any()))
                 .willReturn(new PageImpl<>(List.of(eventResponseDto), PageRequest.of(0, 10), 1));
 
         mockMvc.perform(get("/api/v1/events").param("page", "0").param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.totalElements", is(1)));
+    }
+
+    @Test
+    @DisplayName("GET /events: Dinamik filtre parametreleri ile sayfalı liste döner")
+    void getAllEvents_WithFilters_ShouldReturnFilteredPagedResponse() throws Exception {
+        given(eventService.searchEvents(any(EventFilterRequestDto.class), any()))
+                .willReturn(new PageImpl<>(List.of(eventResponseDto), PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get("/api/v1/events")
+                        .param("name", "Rock")
+                        .param("venueName", "KucukCiftlik")
+                        .param("status", "PUBLISHED")
+                        .param("isVerified", "true")
+                        .param("page", "0")
+                        .param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload.content", hasSize(1)))
                 .andExpect(jsonPath("$.payload.totalElements", is(1)));

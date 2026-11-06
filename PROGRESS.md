@@ -197,7 +197,7 @@ com.eyyupcankat.ticketreservation
 * [x] **2.7 REST Controller Katmanı (ve MockMvc Testleri):** `/api/v1/users`, `/api/v1/venues`, `/api/v1/events`, `/api/v1/seats`, `/api/v1/tickets` uçlarının yazılması ve `@WebMvcTest` ile test edilmesi.
 * [x] **2.8 MongoDB Salon Krokisi Servis Katmanı:** `MongoVenueSeatMap` dökümanı, `MongoVenueMapRepository` ve `VenueSeatMapService` ile 50.000 koltuklu JSON salon krokilerinin kaydedilmesi ve getirilmesi uçları (`/api/v1/venues/{id}/seat-map`) ve testleri.
 * [x] **2.9 Toplu Koltuk Üretimi (Bulk Seat Generation):** `SeatGenerationService` ile `JdbcTemplate.batchUpdate()` kullanılarak 50.000 koltuğun optimize SQL batch ile veritabanına basılması ve performans/bütünlük testi.
-* [ ] **2.10 Sayfalama ve Dinamik Filtreleme (Specification):** `EventSpecification` (tarih, şehir, kategori, durum, onay rozeti dinamik filtreleri) ile sayfalanmış (`PageResponse<EventResponseDto>`) `/api/v1/events` endpoint testi.
+* [x] **2.10 Sayfalama ve Dinamik Filtreleme (Specification & Criteria API):** `EventFilterRequestDto`, `EventSpecification` (büyük/küçük harf duyarsız isim/mekan, esnek tarih aralığı, statü, organizatör, onay filtreleri) ve sayfalanmış (`PageResponse<EventResponseDto>`) `/api/v1/events` ucu ile kapsamlı testleri.
 * [ ] **2.11 Geliştirme Verisi Tohumlama (DataInitializer):** `DataInitializer` (`@Profile("dev")` `CommandLineRunner`) ile 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 konser verisinin otomatik tohumlanması.
 * [ ] **2.12 Swagger / OpenAPI Dokümantasyonu:** SpringDoc OpenAPI entegrasyonu ile tüm CRUD API uçlarının belgelenmesi.
 
