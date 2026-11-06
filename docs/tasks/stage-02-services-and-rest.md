@@ -65,8 +65,8 @@ Bu aşamada:
 - [x] **Controller Slice Testleri (`@WebMvcTest` / MockMvc):** Endpoint'lerin DTO doğrulama, HTTP status ve response format testleri.
 
 ### Görev 2.8: MongoDB Salon Krokisi Servis Katmanı
-- [ ] `VenueSeatMapService` ve `VenueSeatMapController` (`/api/v1/venues/{id}/seat-map`) yazılması.
-- [ ] 50.000 koltuklu JSON salon krokisi kayıt ve getirme iş kurallarının test edilmesi.
+- [x] `VenueSeatMapService` ve `VenueSeatMapController` (`/api/v1/venues/{id}/seat-map`) yazılması.
+- [x] 50.000 koltuklu JSON salon krokisi kayıt ve getirme iş kurallarının test edilmesi.
 
 ### Görev 2.9: Toplu Koltuk Üretimi (Bulk Seat Generation)
 - [ ] `SeatGenerationService` implementasyonu (`JdbcTemplate.batchUpdate()` ile 1.000'lik paketler halinde optimize SQL batch insert).

@@ -2,6 +2,8 @@ package com.eyyupcankat.ticketreservation.venue.mapper;
 
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapResponseDto;
+import com.eyyupcankat.ticketreservation.venue.entity.MongoVenueSeatMap;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -79,10 +81,30 @@ class VenueMapperTest {
     }
 
     @Test
+    @DisplayName("toSeatMapResponseDto should map MongoVenueSeatMap to VenueSeatMapResponseDto")
+    void toSeatMapResponseDto_ShouldMapFields() {
+        UUID venueId = UUID.randomUUID();
+        String layoutJson = "{\"seats\":[{\"id\":\"A1\",\"status\":\"AVAILABLE\"}]}";
+        MongoVenueSeatMap entity = MongoVenueSeatMap.builder()
+                .id("mongo-id-123")
+                .venueId(venueId)
+                .layoutJson(layoutJson)
+                .build();
+
+        com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapResponseDto dto =
+                venueMapper.toSeatMapResponseDto(entity);
+
+        assertThat(dto).isNotNull();
+        assertThat(dto.getVenueId()).isEqualTo(venueId);
+        assertThat(dto.getLayoutJson()).isEqualTo(layoutJson);
+    }
+
+    @Test
     @DisplayName("Null safety tests")
     void nullSafety_ShouldReturnNull() {
         assertThat(venueMapper.toEntity(null)).isNull();
         assertThat(venueMapper.toResponseDto(null)).isNull();
         assertThat(venueMapper.toResponseDtoList(null)).isNull();
+        assertThat(venueMapper.toSeatMapResponseDto(null)).isNull();
     }
 }

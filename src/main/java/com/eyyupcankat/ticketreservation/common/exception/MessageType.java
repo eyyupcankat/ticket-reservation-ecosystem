@@ -5,8 +5,10 @@ import org.springframework.http.HttpStatus;
 public enum MessageType {
 
     // 1xxx – General & Infrastructure
-    GENERAL_EXCEPTION("1000", "An unexpected error occurred. Please try again later.", HttpStatus.INTERNAL_SERVER_ERROR),
-    HOSTNAME_NOT_RESOLVED("1001", "Service host '%s' could not be resolved. Please check network configuration.", HttpStatus.INTERNAL_SERVER_ERROR),
+    GENERAL_EXCEPTION("1000", "An unexpected error occurred. Please try again later.",
+            HttpStatus.INTERNAL_SERVER_ERROR),
+    HOSTNAME_NOT_RESOLVED("1001", "Service host '%s' could not be resolved. Please check network configuration.",
+            HttpStatus.INTERNAL_SERVER_ERROR),
     DATA_INTEGRITY_VIOLATION("1002", "A data integrity constraint was violated: %s", HttpStatus.CONFLICT),
 
     // 2xxx – User
@@ -16,18 +18,26 @@ public enum MessageType {
     // 3xxx – Event
     EVENT_NOT_FOUND("3000", "Event with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     EVENT_DATE_IN_PAST("3001", "Event date '%s' is invalid because it is in the past.", HttpStatus.BAD_REQUEST),
-    EVENT_ALREADY_CANCELLED("3002", "Event with id '%s' is cancelled and cannot be modified or booked.", HttpStatus.BAD_REQUEST),
+    EVENT_ALREADY_CANCELLED("3002", "Event with id '%s' is cancelled and cannot be modified or booked.",
+            HttpStatus.BAD_REQUEST),
 
     // 4xxx – Seat & Reservation
     SEAT_NOT_FOUND("4000", "Seat with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     SEAT_ALREADY_RESERVED("4001", "Seat '%s' is already reserved or occupied.", HttpStatus.CONFLICT),
-    SEAT_NOT_ELIGIBLE_FOR_LOCK("4002", "Seat '%s' is not eligible to be locked. Current status: %s.", HttpStatus.BAD_REQUEST),
+    SEAT_NOT_ELIGIBLE_FOR_LOCK("4002", "Seat '%s' is not eligible to be locked. Current status: %s.",
+            HttpStatus.BAD_REQUEST),
     SEAT_LOCK_EXPIRED("4003", "The lock on seat '%s' has expired. Please try again.", HttpStatus.CONFLICT),
-    CONCURRENCY_OPTIMISTIC_LOCK("4004", "A concurrent modification conflict occurred for seat '%s'. Please retry your request.", HttpStatus.CONFLICT),
+    CONCURRENCY_OPTIMISTIC_LOCK("4004",
+            "A concurrent modification conflict occurred for seat '%s'. Please retry your request.",
+            HttpStatus.CONFLICT),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),
-    PAYMENT_FAILED("5001", "Payment processing failed for ticket '%s'. Reason: %s.", HttpStatus.BAD_REQUEST);
+    PAYMENT_FAILED("5001", "Payment processing failed for ticket '%s'. Reason: %s.", HttpStatus.BAD_REQUEST),
+
+    // 6xxx - Venue & SeatMap
+    VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
+    VENUE_SEAT_MAP_NOT_FOUND("6001", "Seat map for venue id '%s' was not found.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;
@@ -39,7 +49,15 @@ public enum MessageType {
         this.httpStatus = httpStatus;
     }
 
-    public String getCode() { return code; }
-    public String getMessage() { return message; }
-    public HttpStatus getHttpStatus() { return httpStatus; }
+    public String getCode() {
+        return code;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public HttpStatus getHttpStatus() {
+        return httpStatus;
+    }
 }
