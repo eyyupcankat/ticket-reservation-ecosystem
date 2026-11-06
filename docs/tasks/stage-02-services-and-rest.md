@@ -86,8 +86,8 @@ Bu aşamada:
   - `EventControllerTest` (`@WebMvcTest` ile query parametreleri, sayfalama ve `GlobalResponseHandler` zarflama testi).
 
 ### Görev 2.11: Geliştirme Verisi Tohumlama (DataInitializer)
-- [ ] `@Profile("dev")` `DataInitializer` sınıfının (`CommandLineRunner`) yazılması.
-- [ ] 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 büyük konser verisinin otomatik tohumlanması.
+- [x] `@Profile("dev")` `DataInitializer` sınıfının (`CommandLineRunner`) yazılması.
+- [x] 1 admin, 2 organizatör, 3 mekan (biri MongoDB krokili) ve 1 büyük konser verisinin otomatik tohumlanması.
 
 ### Görev 2.12: Swagger / OpenAPI Dokümantasyonu
 - [ ] `springdoc-openapi-starter-webmvc-ui` entegrasyonu ve `OpenApiConfig.java` ile API dokümantasyonu.
