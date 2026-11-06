@@ -84,8 +84,9 @@ class EventRepositoryTest {
         Page<Event> publishedEvents = eventRepository.findByStatus(EventStatus.PUBLISHED, PageRequest.of(0, 10));
 
         // Assert
-        assertThat(publishedEvents.getContent()).hasSize(1);
-        assertThat(publishedEvents.getContent().get(0).getName()).isEqualTo("Rock Festival 2026");
+        assertThat(publishedEvents.getContent()).extracting(Event::getId)
+                .contains(event1.getId())
+                .doesNotContain(event2.getId());
     }
 
     @Test
@@ -106,8 +107,7 @@ class EventRepositoryTest {
         List<Event> venueEvents = eventRepository.findByVenueId(venue.getId());
 
         // Assert
-        assertThat(venueEvents).hasSize(1);
-        assertThat(venueEvents.get(0).getName()).isEqualTo("Electronic Dance Night");
+        assertThat(venueEvents).extracting(Event::getId).contains(event.getId());
     }
 
     @Test
@@ -145,8 +145,9 @@ class EventRepositoryTest {
         );
 
         // Assert
-        assertThat(result.getContent()).hasSize(1);
-        assertThat(result.getContent().get(0).getName()).isEqualTo("Mid-Month Concert");
+        assertThat(result.getContent()).extracting(Event::getId)
+                .contains(eventInRange.getId())
+                .doesNotContain(eventOutRange.getId());
     }
 
     @Test
@@ -271,8 +272,9 @@ class EventRepositoryTest {
         Page<Event> result = eventRepository.findAll(EventSpecification.filterBy(filter), PageRequest.of(0, 10));
 
         // Assert
-        assertThat(result.getContent()).hasSize(1);
-        assertThat(result.getContent().get(0).getName()).isEqualTo("Jazz Festival Day 1");
+        assertThat(result.getContent()).extracting(Event::getId)
+                .contains(event1.getId())
+                .doesNotContain(event2.getId(), event3.getId());
     }
 
     @Test

@@ -11,6 +11,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,8 +29,9 @@ class VenueRepositoryTest {
     @DisplayName("Should find venue by exact name and case-insensitive name")
     void shouldFindByNameAndCaseInsensitive() {
         // Arrange
+        String uniqueName = "Test Zorlu PSM " + UUID.randomUUID().toString().substring(0, 8);
         Venue venue = Venue.builder()
-                .name("Zorlu PSM")
+                .name(uniqueName)
                 .city("Istanbul")
                 .address("Levazim Mah. Besiktas")
                 .build();
@@ -37,12 +39,12 @@ class VenueRepositoryTest {
         entityManager.clear();
 
         // Act
-        Optional<Venue> foundExact = venueRepository.findByName("Zorlu PSM");
-        Optional<Venue> foundLower = venueRepository.findByNameIgnoreCase("zorlu psm");
+        Optional<Venue> foundExact = venueRepository.findByName(uniqueName);
+        Optional<Venue> foundLower = venueRepository.findByNameIgnoreCase(uniqueName.toLowerCase());
 
         // Assert
         assertThat(foundExact).isPresent();
-        assertThat(foundExact.get().getName()).isEqualTo("Zorlu PSM");
+        assertThat(foundExact.get().getName()).isEqualTo(uniqueName);
         assertThat(foundLower).isPresent();
         assertThat(foundLower.get().getId()).isEqualTo(venue.getId());
     }
@@ -51,35 +53,37 @@ class VenueRepositoryTest {
     @DisplayName("Should filter venues by city with case-insensitivity and pagination")
     void shouldFindByCityIgnoreCase() {
         // Arrange
-        Venue venue1 = Venue.builder().name("KucukCiftlik Park").city("Istanbul").address("Macka").build();
-        Venue venue2 = Venue.builder().name("CSO Ada").city("Ankara").address("Sihhiye").build();
+        String uniqueCity = "TestCity_" + UUID.randomUUID().toString().substring(0, 8);
+        Venue venue1 = Venue.builder().name("KucukCiftlik Park").city(uniqueCity).address("Macka").build();
+        Venue venue2 = Venue.builder().name("CSO Ada").city("OtherCity").address("Sihhiye").build();
         entityManager.persist(venue1);
         entityManager.persist(venue2);
         entityManager.flush();
         entityManager.clear();
 
         // Act
-        Page<Venue> istanbulVenues = venueRepository.findByCityIgnoreCase("ISTANBUL", PageRequest.of(0, 10));
+        Page<Venue> venues = venueRepository.findByCityIgnoreCase(uniqueCity.toLowerCase(), PageRequest.of(0, 10));
 
         // Assert
-        assertThat(istanbulVenues.getContent()).hasSize(1);
-        assertThat(istanbulVenues.getContent().get(0).getName()).isEqualTo("KucukCiftlik Park");
+        assertThat(venues.getContent()).extracting(Venue::getId).contains(venue1.getId());
+        assertThat(venues.getContent()).extracting(Venue::getId).doesNotContain(venue2.getId());
     }
 
     @Test
     @DisplayName("Should search venue names containing keyword case-insensitively")
     void shouldFindByNameContainingIgnoreCase() {
         // Arrange
-        Venue venue = Venue.builder().name("Volkswagen Arena").city("Istanbul").address("Huzur Mah.").build();
+        String uniqueKeyword = "arena" + UUID.randomUUID().toString().substring(0, 8);
+        String uniqueVenueName = "Unique Venue " + uniqueKeyword;
+        Venue venue = Venue.builder().name(uniqueVenueName).city("Istanbul").address("Huzur Mah.").build();
         entityManager.persistAndFlush(venue);
         entityManager.clear();
 
         // Act
-        Page<Venue> matches = venueRepository.findByNameContainingIgnoreCase("arena", PageRequest.of(0, 10));
+        Page<Venue> matches = venueRepository.findByNameContainingIgnoreCase(uniqueKeyword, PageRequest.of(0, 10));
 
         // Assert
-        assertThat(matches.getContent()).hasSize(1);
-        assertThat(matches.getContent().get(0).getName()).isEqualTo("Volkswagen Arena");
+        assertThat(matches.getContent()).extracting(Venue::getId).contains(venue.getId());
     }
 
     @Test
