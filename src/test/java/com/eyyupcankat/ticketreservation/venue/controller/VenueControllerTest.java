@@ -181,7 +181,7 @@ class VenueControllerTest {
     @Test
     @DisplayName("GET /venues: Sayfalı mekan listesi döner")
     void getAllVenues_ShouldReturnPagedResponse() throws Exception {
-        given(venueService.getAllVenues(any()))
+        given(venueService.getVenues(any(), any(), any()))
                 .willReturn(new PageImpl<>(List.of(venueResponseDto), PageRequest.of(0, 10), 1));
 
         mockMvc.perform(get("/api/v1/venues").param("page", "0").param("size", "10"))
@@ -190,15 +190,15 @@ class VenueControllerTest {
                 .andExpect(jsonPath("$.payload.totalElements", is(1)));
     }
 
-    // ─── GET /api/v1/venues/by-city ──────────────────────────────────────────────
+    // ─── GET /api/v1/venues?city=... ─────────────────────────────────────────────
 
     @Test
-    @DisplayName("GET /venues/by-city: Şehre göre filtrelenmiş mekan listesi döner")
+    @DisplayName("GET /venues?city=...: Şehre göre filtrelenmiş mekan listesi döner")
     void getVenuesByCity_ShouldReturnFilteredPage() throws Exception {
-        given(venueService.getVenuesByCity(any(), any()))
+        given(venueService.getVenues(any(), any(), any()))
                 .willReturn(new PageImpl<>(List.of(venueResponseDto), PageRequest.of(0, 10), 1));
 
-        mockMvc.perform(get("/api/v1/venues/by-city")
+        mockMvc.perform(get("/api/v1/venues")
                         .param("city", "Istanbul")
                         .param("page", "0").param("size", "10"))
                 .andExpect(status().isOk())

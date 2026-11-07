@@ -6,6 +6,7 @@ package com.eyyupcankat.ticketreservation.ticket.enums;
 public enum TicketStatus {
     PENDING,
     COMPLETED,
+    CANCELLED,
     REFUND_PENDING,
     REFUNDED,
     REFUND_FAILED

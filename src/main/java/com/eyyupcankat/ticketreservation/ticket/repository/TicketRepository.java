@@ -5,6 +5,7 @@ import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.UUID;
  * Enterprise Spring Data JPA Repository interface for Ticket entity.
  */
 @Repository
-public interface TicketRepository extends JpaRepository<Ticket, UUID> {
+public interface TicketRepository extends JpaRepository<Ticket, UUID>, JpaSpecificationExecutor<Ticket> {
 
     List<Ticket> findByUserId(UUID userId);
 
@@ -24,6 +25,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID> {
     List<Ticket> findByEventId(UUID eventId);
 
     Page<Ticket> findByEventId(UUID eventId, Pageable pageable);
+
+    Page<Ticket> findByUserIdAndEventId(UUID userId, UUID eventId, Pageable pageable);
 
     Optional<Ticket> findBySeatId(UUID seatId);
 

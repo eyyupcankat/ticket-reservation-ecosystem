@@ -11,6 +11,8 @@ import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.event.specification.EventSpecification;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
+import com.eyyupcankat.ticketreservation.venue.entity.Venue;
+import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -37,6 +39,7 @@ public class EventServiceImpl implements EventService {
 
     private final EventRepository eventRepository;
     private final UserRepository userRepository;
+    private final VenueRepository venueRepository;
     private final EventMapper eventMapper;
 
     /**
@@ -46,7 +49,8 @@ public class EventServiceImpl implements EventService {
      * 1. Etkinlik tarihi şu andan önce ise EVENT_DATE_IN_PAST fırlatılır.
      *    (DTO'daki @Future validasyonu API girişini yakalar; bu kontrol servis katmanı güvencesidir.)
      * 2. Organizatör kullanıcı veritabanında mevcut mu kontrol edilir.
-     * 3. Event entity oluşturulur ve kaydedilir.
+     * 3. İlgili mekan veritabanından çekilir, mekan detayları (name, address) doğrulanıp mühürlenir.
+     * 4. Event entity oluşturulur ve kaydedilir.
      */
     @Override
     @Transactional
@@ -60,9 +64,16 @@ public class EventServiceImpl implements EventService {
         userRepository.findById(requestDto.getUserId())
                 .orElseThrow(() -> new BaseException(MessageType.USER_NOT_FOUND, "id", requestDto.getUserId().toString()));
 
+        // İş Kuralı 3: Mekan var mı?
+        Venue venue = venueRepository.findById(requestDto.getVenueId())
+                .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", requestDto.getVenueId().toString()));
+
         Event event = eventMapper.toEntity(requestDto);
+        event.setVenueName(venue.getName());
+        event.setVenueAddress(venue.getAddress());
+
         Event saved = eventRepository.save(event);
-        log.info("Event created with id=[{}] name=[{}]", saved.getId(), saved.getName());
+        log.info("Event created with id=[{}] name=[{}] venue=[{}]", saved.getId(), saved.getName(), venue.getName());
         return eventMapper.toResponseDto(saved);
     }
 
@@ -97,16 +108,6 @@ public class EventServiceImpl implements EventService {
     public Page<EventResponseDto> searchEvents(EventFilterRequestDto filter, Pageable pageable) {
         Specification<Event> spec = EventSpecification.filterBy(filter);
         return eventRepository.findAll(spec, pageable)
-                .map(eventMapper::toResponseDto);
-    }
-
-    /**
-     * Statüye göre etkinlikleri sayfalı getirir.
-     */
-    @Override
-    @Transactional(readOnly = true)
-    public Page<EventResponseDto> getEventsByStatus(EventStatus status, Pageable pageable) {
-        return eventRepository.findByStatus(status, pageable)
                 .map(eventMapper::toResponseDto);
     }
 

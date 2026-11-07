@@ -6,6 +6,7 @@ import com.eyyupcankat.ticketreservation.venue.service.VenueSeatMapService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,9 +22,11 @@ import java.util.UUID;
  * REST Controller for MongoDB Venue Seat Map operations.
  *
  * <p>Endpoints:
- * - PUT /api/v1/venues/{id}/seat-map: 50.000 koltuklu salon krokisini kaydeder veya günceller (Upsert).
- * - GET /api/v1/venues/{id}/seat-map: Mekanın salon krokisini döner.
- * - DELETE /api/v1/venues/{id}/seat-map: Mekanın salon krokisini siler.
+ * <ul>
+ *   <li>PUT /api/v1/venues/{id}/seat-map: 50.000 koltuklu salon krokisini kaydeder veya günceller (Upsert). {@code ADMIN} veya mekan sahibi yetkilidir.</li>
+ *   <li>GET /api/v1/venues/{id}/seat-map: Mekanın salon krokisini döner. Halka açıktır.</li>
+ *   <li>DELETE /api/v1/venues/{id}/seat-map: Mekanın salon krokisini siler. {@code ADMIN} veya mekan sahibi yetkilidir.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/venues/{id}/seat-map")
@@ -34,11 +37,14 @@ public class VenueSeatMapController {
 
     /**
      * PUT /api/v1/venues/{id}/seat-map → Salon krokisini kaydet veya güncelle (Upsert).
+     * Yalnızca ADMIN veya mekanı oluşturan sahip yetkilidir.
      *
-     * <p>REST standardı gereği kaynak mevcutsa güncelleyen, yoksa oluşturan
-     * idempotent işlemler için PUT tercih edilir.
+     * @param id         mekan UUID
+     * @param requestDto kroki payload'ı
+     * @return kaydedilen kroki DTO'su
      */
     @PutMapping
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")
     public VenueSeatMapResponseDto saveOrUpdateSeatMap(
             @PathVariable UUID id,
             @Valid @RequestBody VenueSeatMapRequestDto requestDto) {
@@ -46,7 +52,10 @@ public class VenueSeatMapController {
     }
 
     /**
-     * GET /api/v1/venues/{id}/seat-map → Mekanın salon krokisini getir.
+     * GET /api/v1/venues/{id}/seat-map → Mekanın salon krokisini getirir. Halka açıktır.
+     *
+     * @param id mekan UUID
+     * @return salon krokisi DTO'su
      */
     @GetMapping
     public VenueSeatMapResponseDto getSeatMapByVenueId(@PathVariable UUID id) {
@@ -54,12 +63,15 @@ public class VenueSeatMapController {
     }
 
     /**
-     * DELETE /api/v1/venues/{id}/seat-map → Mekanın salon krokisini sil.
+     * DELETE /api/v1/venues/{id}/seat-map → Mekanın salon krokisini siler.
+     * Yalnızca ADMIN veya mekanı oluşturan sahip yetkilidir.
+     *
+     * @param id mekan UUID
      */
     @DeleteMapping
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")
     public void deleteSeatMapByVenueId(@PathVariable UUID id) {
         venueSeatMapService.deleteSeatMapByVenueId(id);
     }
 }
-

@@ -2,24 +2,35 @@ package com.eyyupcankat.ticketreservation.venue.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
+import com.eyyupcankat.ticketreservation.user.entity.User;
+import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.mapper.VenueMapper;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
+import com.eyyupcankat.ticketreservation.venue.specification.VenueSpecification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * VenueService'in production implementasyonu.
  *
- * <p>SRP: Yalnızca Venue iş mantığını yönetir. Repository ve mapper katmanları izole edilmiştir.
+ * <p>SRP: Yalnızca Venue iş mantığını yönetir.
+ * Çok katmanlı görünürlük (Global vs Organizer) ve adres bazlı fiziksel benzersizlik kurallarını uygular.
  */
 @Slf4j
 @Service
@@ -28,51 +39,116 @@ public class VenueServiceImpl implements VenueService {
 
     private final VenueRepository venueRepository;
     private final VenueMapper venueMapper;
+    private final SecurityService securityService;
+    private final UserRepository userRepository;
 
     /**
      * Yeni mekan kaydeder.
      *
-     * <p>İş Kuralı: Aynı isimde (case-insensitive) başka bir mekan varsa,
-     * kullanıcıya anlamlı bir hata mesajı dönülür.
-     * DATA_INTEGRITY_VIOLATION kullanılır çünkü mekan adı DB düzeyinde de unique olabilir.
+     * <p>İş Kuralları (Adres Bazlı Benzersizlik & Rol Kapsamı):
+     * 1. Admin isteklerinde: Sadece genel (Global) mekanlar taranır. Global bir mekan aynı şehir ve adreste mevcutsa reddedilir.
+     * 2. Organizatör isteklerinde: Hem genel mekanlar hem de ilgili organizatörün kendi mekanları taranır.
+     *    Aynı şehir ve adreste global veya kendi mekanı varsa DATA_INTEGRITY_VIOLATION fırlatılır.
+     *
+     * @param requestDto mekan oluşturma payload'ı
+     * @return kaydedilen mekan DTO'su
      */
     @Override
     @Transactional
     public VenueResponseDto createVenue(VenueCreateRequestDto requestDto) {
-        if (venueRepository.existsByNameIgnoreCase(requestDto.getName())) {
-            throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
-                    "Venue with name '" + requestDto.getName() + "' already exists.");
+        User currentUser = securityService.getAuthenticatedUser();
+
+        Set<String> globalCreators = getGlobalCreatorEmails();
+
+        String normalizedCity = requestDto.getCity().trim();
+        String normalizedAddress = requestDto.getAddress().trim();
+
+        if (Role.ADMIN.equals(currentUser.getRole())) {
+            boolean globalExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByIn(
+                    normalizedCity, normalizedAddress, globalCreators);
+            if (globalExists) {
+                log.warn("Admin attempted to create duplicate global venue at [{}, {}]", normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "A global venue with the specified address already exists in the catalog.");
+            }
+        } else if (Role.ORGANIZER.equals(currentUser.getRole())) {
+            boolean globalExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByIn(
+                    normalizedCity, normalizedAddress, globalCreators);
+            if (globalExists) {
+                log.warn("Organizer attempted to duplicate a global venue at [{}, {}]", normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "A global venue already exists at this address. Please use the existing venue.");
+            }
+
+            boolean myVenueExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedBy(
+                    normalizedCity, normalizedAddress, currentUser.getEmail());
+            if (myVenueExists) {
+                log.warn("Organizer [{}] attempted to create duplicate venue at [{}, {}]",
+                        currentUser.getEmail(), normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "You have already registered a venue at this address.");
+            }
         }
+
         Venue venue = venueMapper.toEntity(requestDto);
         Venue saved = venueRepository.save(venue);
-        log.info("Venue created with id=[{}] name=[{}]", saved.getId(), saved.getName());
+        log.info("Venue created with id=[{}] name=[{}] city=[{}] by=[{}]",
+                saved.getId(), saved.getName(), saved.getCity(), currentUser.getEmail());
         return venueMapper.toResponseDto(saved);
     }
 
     /**
      * ID ile mekan getirir.
-     *
-     * <p>Soft-delete edilmiş mekanlar @SQLRestriction sayesinde otomatik filtrelenmiş
-     * olduğundan Optional boş gelir ve GENERAL_EXCEPTION fırlatılır.
-     * Not: İleride MessageType'a VENUE_NOT_FOUND eklendiğinde güncellenir.
      */
     @Override
     @Transactional(readOnly = true)
     public VenueResponseDto getVenueById(UUID id) {
         Venue venue = venueRepository.findById(id)
-                .orElseThrow(() -> new BaseException(MessageType.GENERAL_EXCEPTION));
+                .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", id.toString()));
         return venueMapper.toResponseDto(venue);
     }
 
     /**
      * Şehre göre mekanları sayfalı getirir.
-     * Case-insensitive arama ile "istanbul", "İstanbul" gibi varyantlar eşleşir.
      */
     @Override
     @Transactional(readOnly = true)
     public Page<VenueResponseDto> getVenuesByCity(String city, Pageable pageable) {
-        return venueRepository.findByCityIgnoreCase(city, pageable)
-                .map(venueMapper::toResponseDto);
+        return getVenues(null, city, pageable);
+    }
+
+    /**
+     * Mekanları isim, şehir ve çok katmanlı görünürlük yetkisine göre sayfalı listeler.
+     *
+     * <p>Görünürlük Kuralları:
+     * - ADMIN: Tüm mekanları görür (isAllVisible = true).
+     * - ORGANIZER: Global mekanlar + kendi oluşturduğu mekanlar.
+     * - USER / Anonim: Yalnızca Global mekanlar.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<VenueResponseDto> getVenues(String name, String city, Pageable pageable) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isAllVisible = false;
+        Set<String> allowedCreators = new HashSet<>(getGlobalCreatorEmails());
+
+        if (auth != null && auth.isAuthenticated() && !"anonymousUser".equalsIgnoreCase(auth.getName())) {
+            boolean isAdmin = auth.getAuthorities().stream()
+                    .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+            if (isAdmin) {
+                isAllVisible = true;
+            } else {
+                // Organizatör veya User oturumu: kendi emaili de görünür listesine eklenir
+                allowedCreators.add(auth.getName());
+            }
+        }
+
+        Page<Venue> venues = venueRepository.findAll(
+                VenueSpecification.filterBy(name, city, allowedCreators, isAllVisible),
+                pageable
+        );
+
+        return venues.map(venueMapper::toResponseDto);
     }
 
     /**
@@ -81,21 +157,26 @@ public class VenueServiceImpl implements VenueService {
     @Override
     @Transactional(readOnly = true)
     public Page<VenueResponseDto> getAllVenues(Pageable pageable) {
-        return venueRepository.findAll(pageable)
-                .map(venueMapper::toResponseDto);
+        return getVenues(null, null, pageable);
     }
 
     /**
      * Mekanı soft-delete yapar.
-     * @SQLDelete sayesinde fiziksel silme yerine is_deleted=true set edilir.
      */
     @Override
     @Transactional
     public void deleteVenue(UUID id) {
         Venue venue = venueRepository.findById(id)
-                .orElseThrow(() -> new BaseException(MessageType.GENERAL_EXCEPTION));
+                .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", id.toString()));
         venueRepository.delete(venue);
         log.info("Venue soft-deleted with id=[{}]", id);
     }
-}
 
+    private Set<String> getGlobalCreatorEmails() {
+        Set<String> globalCreators = userRepository.findByRole(Role.ADMIN).stream()
+                .map(User::getEmail)
+                .collect(Collectors.toSet());
+        globalCreators.add("SYSTEM");
+        return globalCreators;
+    }
+}

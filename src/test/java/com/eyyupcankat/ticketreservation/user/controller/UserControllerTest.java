@@ -184,16 +184,17 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.errorCode", is("2000")));
     }
 
-    // ─── GET /api/v1/users/by-email ──────────────────────────────────────────────
+    // ─── GET /api/v1/users?email=... ─────────────────────────────────────────────
 
     @Test
-    @DisplayName("GET /users/by-email: Mevcut email ile 200 döner")
+    @DisplayName("GET /users?email=...: Mevcut email ile sayfalı listede 200 döner")
     void getUserByEmail_WhenExists_ShouldReturn200() throws Exception {
         given(userService.getUserByEmail("test@example.com")).willReturn(userResponseDto);
 
-        mockMvc.perform(get("/api/v1/users/by-email").param("email", "test@example.com"))
+        mockMvc.perform(get("/api/v1/users").param("email", "test@example.com"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.payload.email", is("test@example.com")));
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.content[0].email", is("test@example.com")));
     }
 
     // ─── GET /api/v1/users (paged) ───────────────────────────────────────────────

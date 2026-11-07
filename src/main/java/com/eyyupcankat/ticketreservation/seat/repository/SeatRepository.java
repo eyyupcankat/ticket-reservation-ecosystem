@@ -25,6 +25,8 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
 
     List<Seat> findByEventIdAndStatus(UUID eventId, SeatStatus status);
 
+    Page<Seat> findByEventIdAndStatus(UUID eventId, SeatStatus status, Pageable pageable);
+
     List<Seat> findByStatus(SeatStatus status);
 
     Page<Seat> findByStatus(SeatStatus status, Pageable pageable);

@@ -1,0 +1,525 @@
+package com.eyyupcankat.ticketreservation.common.security;
+
+import com.eyyupcankat.ticketreservation.common.config.JacksonConfig;
+import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
+import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.common.security.config.SecurityConfig;
+import com.eyyupcankat.ticketreservation.common.security.handler.AuthEntryPointJwt;
+import com.eyyupcankat.ticketreservation.common.security.handler.CustomAccessDeniedHandler;
+import com.eyyupcankat.ticketreservation.common.security.jwt.JwtAuthenticationFilter;
+import com.eyyupcankat.ticketreservation.common.security.jwt.JwtTokenProvider;
+import com.eyyupcankat.ticketreservation.common.security.service.CustomUserDetailsService;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
+import com.eyyupcankat.ticketreservation.event.controller.EventController;
+import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
+import com.eyyupcankat.ticketreservation.event.service.EventService;
+import com.eyyupcankat.ticketreservation.seat.controller.SeatController;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateRequestDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
+import com.eyyupcankat.ticketreservation.seat.service.SeatGenerationService;
+import com.eyyupcankat.ticketreservation.seat.service.SeatService;
+import com.eyyupcankat.ticketreservation.ticket.controller.TicketController;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
+import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
+import com.eyyupcankat.ticketreservation.ticket.service.TicketService;
+import com.eyyupcankat.ticketreservation.user.controller.UserController;
+import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.eyyupcankat.ticketreservation.user.service.UserService;
+import com.eyyupcankat.ticketreservation.venue.controller.VenueController;
+import com.eyyupcankat.ticketreservation.venue.controller.VenueSeatMapController;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapRequestDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapResponseDto;
+import com.eyyupcankat.ticketreservation.venue.service.VenueSeatMapService;
+import com.eyyupcankat.ticketreservation.venue.service.VenueService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.is;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Rol ve Sahiplik Bazlı Erişim Denetimi (RBAC & Data Ownership) Kapsamlı Dilim
+ * Testleri (Slice Tests).
+ *
+ * <p>
+ * Spring Boot 4 ve Spring Security 7 standartları:
+ * <ul>
+ * <li>{@link WebMvcTest}
+ * (org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest)</li>
+ * <li>Spring 7 {@link MockitoBean}
+ * (org.springframework.test.context.bean.override.mockito.MockitoBean)</li>
+ * <li>SpEL veri sahipliği denetimleri: {@code @securityService.isAccountOwner},
+ * {@code isVenueOwner}, {@code isEventOrganizer}, {@code isTicketOwner}</li>
+ * </ul>
+ */
+@WebMvcTest(controllers = {
+                UserController.class,
+                VenueController.class,
+                VenueSeatMapController.class,
+                EventController.class,
+                SeatController.class,
+                TicketController.class
+})
+@Import({
+                SecurityConfig.class,
+                AuthEntryPointJwt.class,
+                CustomAccessDeniedHandler.class,
+                JwtAuthenticationFilter.class,
+                GlobalExceptionHandler.class,
+                GlobalResponseHandler.class,
+                JacksonConfig.class
+})
+@DisplayName("Security RBAC & Ownership Slice Tests")
+class SecurityRbacTest {
+
+        @Autowired
+        private WebApplicationContext context;
+
+        private MockMvc mockMvc;
+
+        @Autowired
+        private ObjectMapper objectMapper;
+
+        @BeforeEach
+        void setUp() {
+                mockMvc = MockMvcBuilders
+                                .webAppContextSetup(context)
+                                .apply(springSecurity())
+                                .build();
+        }
+
+        // Security Filter & SpEL Dependencies
+        @MockitoBean
+        private JwtTokenProvider jwtTokenProvider;
+
+        @MockitoBean
+        private CustomUserDetailsService userDetailsService;
+
+        @MockitoBean(name = "securityService")
+        private SecurityService securityService;
+
+        // Domain Service Mocks
+        @MockitoBean
+        private UserService userService;
+
+        @MockitoBean
+        private VenueService venueService;
+
+        @MockitoBean
+        private VenueSeatMapService venueSeatMapService;
+
+        @MockitoBean
+        private EventService eventService;
+
+        @MockitoBean
+        private SeatService seatService;
+
+        @MockitoBean
+        private SeatGenerationService seatGenerationService;
+
+        @MockitoBean
+        private TicketService ticketService;
+
+        // ─── 1. Public Endpoints (Kimlik Doğrulamasız 200 OK)
+        // ─────────────────────────
+
+        @Test
+        @DisplayName("Public: GET /api/v1/events kimlik doğrulaması olmadan 200 döner")
+        void public_GetEvents_ShouldReturn200() throws Exception {
+                given(eventService.searchEvents(any(), any()))
+                                .willReturn(new PageImpl<>(List.of()));
+
+                mockMvc.perform(get("/api/v1/events"))
+                                .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Public: GET /api/v1/venues kimlik doğrulaması olmadan 200 döner")
+        void public_GetVenues_ShouldReturn200() throws Exception {
+                given(venueService.getVenues(any(), any(), any()))
+                                .willReturn(new PageImpl<>(List.of()));
+
+                mockMvc.perform(get("/api/v1/venues"))
+                                .andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Public: GET /api/v1/seats kimlik doğrulaması olmadan 200 döner")
+        void public_GetSeats_ShouldReturn200() throws Exception {
+                given(seatService.getSeats(any(), any(), any()))
+                                .willReturn(new PageImpl<>(List.of()));
+
+                mockMvc.perform(get("/api/v1/seats"))
+                                .andExpect(status().isOk());
+        }
+
+        // ─── 2. 401 Unauthorized (Kimliği Doğrulanmamış İstekler) ───────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Giriş yapmadan POST /api/v1/users çağrılırsa 401 döner")
+        void unauthenticated_CreateUser_ShouldReturn401() throws Exception {
+                UserCreateRequestDto dto = UserCreateRequestDto.builder()
+                                .email("test@example.com")
+                                .password("pass123")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/users")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @DisplayName("401 Unauthorized: Giriş yapmadan POST /api/v1/venues çağrılırsa 401 döner")
+        void unauthenticated_CreateVenue_ShouldReturn401() throws Exception {
+                VenueCreateRequestDto dto = VenueCreateRequestDto.builder()
+                                .name("Zorlu")
+                                .city("Istanbul")
+                                .address("Besiktas")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/venues")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @DisplayName("401 Unauthorized: Giriş yapmadan POST /api/v1/tickets çağrılırsa 401 döner")
+        void unauthenticated_PurchaseTicket_ShouldReturn401() throws Exception {
+                TicketPurchaseRequestDto dto = TicketPurchaseRequestDto.builder()
+                                .userId(UUID.randomUUID())
+                                .seatId(UUID.randomUUID())
+                                .eventId(UUID.randomUUID())
+                                .build();
+
+                mockMvc.perform(post("/api/v1/tickets")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        // ─── 3. 403 Forbidden: Yetersiz Rol (Role-Based RBAC) ───────────────────────
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü POST /api/v1/users (Admin ucu) çağırdığında 403 döner")
+        void userRole_CreateUser_ShouldReturn403() throws Exception {
+                UserCreateRequestDto dto = UserCreateRequestDto.builder()
+                                .email("new@example.com")
+                                .password("pass123")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/users")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü POST /api/v1/venues (Organizer/Admin ucu) çağırdığında 403 döner")
+        void userRole_CreateVenue_ShouldReturn403() throws Exception {
+                VenueCreateRequestDto dto = VenueCreateRequestDto.builder()
+                                .name("Zorlu")
+                                .city("Istanbul")
+                                .address("Besiktas")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/venues")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü POST /api/v1/events (Organizer/Admin ucu) çağırdığında 403 döner")
+        void userRole_CreateEvent_ShouldReturn403() throws Exception {
+                EventCreateRequestDto dto = EventCreateRequestDto.builder()
+                                .userId(UUID.randomUUID())
+                                .venueId(UUID.randomUUID())
+                                .name("Rock")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .build();
+
+                mockMvc.perform(post("/api/v1/events")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER rolü POST /api/v1/users (Admin ucu) çağırdığında 403 döner")
+        void organizerRole_CreateUser_ShouldReturn403() throws Exception {
+                UserCreateRequestDto dto = UserCreateRequestDto.builder()
+                                .email("new@example.com")
+                                .password("pass123")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/users")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        // ─── 4. 403 Forbidden: Veri Sahipliği İhlali (Ownership / SpEL) ─────────────
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER başkasının profilini (GET /users/{id}) sorguladığında 403 döner")
+        void userRole_GetUserById_WhenNotAccountOwner_ShouldReturn403() throws Exception {
+                UUID otherId = UUID.randomUUID();
+                given(securityService.isAccountOwner(otherId)).willReturn(false);
+
+                mockMvc.perform(get("/api/v1/users/{id}", otherId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER başkasının mekanını (DELETE /venues/{id}) silmeye çalıştığında 403 döner")
+        void organizerRole_DeleteVenue_WhenNotVenueOwner_ShouldReturn403() throws Exception {
+                UUID venueId = UUID.randomUUID();
+                given(securityService.isVenueOwner(venueId)).willReturn(false);
+
+                mockMvc.perform(delete("/api/v1/venues/{id}", venueId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER başkasının salon krokisini (PUT /venues/{id}/seat-map) güncellerse 403 döner")
+        void organizerRole_UpdateSeatMap_WhenNotVenueOwner_ShouldReturn403() throws Exception {
+                UUID venueId = UUID.randomUUID();
+                given(securityService.isVenueOwner(venueId)).willReturn(false);
+
+                VenueSeatMapRequestDto requestDto = VenueSeatMapRequestDto.builder()
+                                .layoutJson("{\"rows\": 10}")
+                                .build();
+
+                mockMvc.perform(put("/api/v1/venues/{id}/seat-map", venueId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(requestDto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER başkasının etkinliğinin statüsünü güncellerse 403 döner")
+        void organizerRole_UpdateEventStatus_WhenNotEventOrganizer_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
+                mockMvc.perform(patch("/api/v1/events/{id}/status", eventId)
+                                .param("status", "PUBLISHED"))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER başkasının etkinliğine toplu koltuk üretmeye çalışırsa 403 döner")
+        void organizerRole_BulkSeats_WhenNotEventOrganizer_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
+                SeatBulkCreateRequestDto dto = SeatBulkCreateRequestDto.builder()
+                                .eventId(eventId)
+                                .totalSeats(100)
+                                .basePrice(BigDecimal.valueOf(100))
+                                .seatCodePrefix("A")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/seats/bulk")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER başkasının bilet detayını (GET /tickets/{id}) sorgularsa 403 döner")
+        void userRole_GetTicketById_WhenNotTicketOwner_ShouldReturn403() throws Exception {
+                UUID ticketId = UUID.randomUUID();
+                given(securityService.isTicketOwner(ticketId)).willReturn(false);
+
+                mockMvc.perform(get("/api/v1/tickets/{id}", ticketId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER başkasının biletini iade etmeye (POST /tickets/{id}/refund) çalışırsa 403 döner")
+        void userRole_RefundTicket_WhenNotTicketOwner_ShouldReturn403() throws Exception {
+                UUID ticketId = UUID.randomUUID();
+                given(securityService.isTicketOwner(ticketId)).willReturn(false);
+
+                mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        // ─── 5. Yetkili Başarı Senaryoları (200 / 201) ──────────────────────────────
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("201 Created: ADMIN POST /api/v1/users ile kullanıcı oluşturabilir")
+        void adminRole_CreateUser_ShouldReturn201() throws Exception {
+                UserCreateRequestDto dto = UserCreateRequestDto.builder()
+                                .email("admincreated@example.com")
+                                .password("pass123")
+                                .build();
+
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .email(dto.getEmail())
+                                .role(Role.USER)
+                                .build();
+
+                given(userService.createUser(any())).willReturn(responseDto);
+
+                mockMvc.perform(post("/api/v1/users")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.payload.email", is("admincreated@example.com")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("200 OK: USER kendi profilini (@securityService.isAccountOwner) sorgulayabilir")
+        void userRole_GetUserById_WhenAccountOwner_ShouldReturn200() throws Exception {
+                UUID myId = UUID.randomUUID();
+                given(securityService.isAccountOwner(myId)).willReturn(true);
+
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(myId)
+                                .email("user@example.com")
+                                .role(Role.USER)
+                                .build();
+                given(userService.getUserById(myId)).willReturn(responseDto);
+
+                mockMvc.perform(get("/api/v1/users/{id}", myId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.id", is(myId.toString())));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("201 Created: ORGANIZER POST /api/v1/events ile etkinlik oluşturabilir")
+        void organizerRole_CreateEvent_ShouldReturn201() throws Exception {
+                EventCreateRequestDto dto = EventCreateRequestDto.builder()
+                                .userId(UUID.randomUUID())
+                                .venueId(UUID.randomUUID())
+                                .name("Jazz Festival")
+                                .date(LocalDateTime.now().plusDays(10))
+                                .build();
+
+                EventResponseDto responseDto = EventResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .name("Jazz Festival")
+                                .status(EventStatus.DRAFT)
+                                .build();
+
+                given(eventService.createEvent(any())).willReturn(responseDto);
+
+                mockMvc.perform(post("/api/v1/events")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.payload.name", is("Jazz Festival")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("201 Created: USER POST /api/v1/tickets ile bilet satın alabilir")
+        void userRole_PurchaseTicket_ShouldReturn201() throws Exception {
+                TicketPurchaseRequestDto dto = TicketPurchaseRequestDto.builder()
+                                .userId(UUID.randomUUID())
+                                .seatId(UUID.randomUUID())
+                                .eventId(UUID.randomUUID())
+                                .build();
+
+                TicketResponseDto responseDto = TicketResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .status(TicketStatus.COMPLETED)
+                                .build();
+
+                given(ticketService.purchaseTicket(any())).willReturn(responseDto);
+
+                mockMvc.perform(post("/api/v1/tickets")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.payload.status", is("COMPLETED")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("200 OK: USER kendi biletini (@securityService.isTicketOwner) sorgulayabilir")
+        void userRole_GetTicketById_WhenTicketOwner_ShouldReturn200() throws Exception {
+                UUID ticketId = UUID.randomUUID();
+                given(securityService.isTicketOwner(ticketId)).willReturn(true);
+
+                TicketResponseDto responseDto = TicketResponseDto.builder()
+                                .id(ticketId)
+                                .status(TicketStatus.COMPLETED)
+                                .build();
+                given(ticketService.getTicketById(ticketId)).willReturn(responseDto);
+
+                mockMvc.perform(get("/api/v1/tickets/{id}", ticketId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.id", is(ticketId.toString())));
+        }
+}

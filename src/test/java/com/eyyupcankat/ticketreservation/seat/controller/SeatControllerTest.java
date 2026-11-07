@@ -114,38 +114,30 @@ class SeatControllerTest {
                 .andExpect(jsonPath("$.errorCode", is("4000")));
     }
 
-    // ─── GET /api/v1/seats/by-event/{eventId} ────────────────────────────────────
+    // ─── GET /api/v1/seats ───────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("GET /seats/by-event/{eventId}: Etkinliğe ait koltuk listesi döner")
-    void getSeatsByEventId_ShouldReturnList() throws Exception {
-        given(seatService.getSeatsByEventId(eventId)).willReturn(List.of(seatResponseDto));
-
-        mockMvc.perform(get("/api/v1/seats/by-event/{eventId}", eventId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.payload", hasSize(1)))
-                .andExpect(jsonPath("$.payload[0].seatCode", is("A-01")));
-    }
-
-    @Test
-    @DisplayName("GET /seats/by-event/{eventId}: Boş etkinlik için boş liste döner")
-    void getSeatsByEventId_WhenNoSeats_ShouldReturnEmptyList() throws Exception {
-        given(seatService.getSeatsByEventId(eventId)).willReturn(List.of());
-
-        mockMvc.perform(get("/api/v1/seats/by-event/{eventId}", eventId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.payload", hasSize(0)));
-    }
-
-    // ─── GET /api/v1/seats/by-event/{eventId}/filter ─────────────────────────────
-
-    @Test
-    @DisplayName("GET /seats/by-event/{eventId}/filter: Statüye göre sayfalı koltuk listesi döner")
-    void getSeatsByEventIdAndStatus_ShouldReturnPagedResponse() throws Exception {
-        given(seatService.getSeatsByEventIdAndStatus(eq(eventId), eq(SeatStatus.AVAILABLE), any()))
+    @DisplayName("GET /seats: Etkinliğe ait koltuk listesi sayfalı döner")
+    void getSeats_WithEventId_ShouldReturnPagedResponse() throws Exception {
+        given(seatService.getSeats(eq(eventId), eq(null), any()))
                 .willReturn(new PageImpl<>(List.of(seatResponseDto), PageRequest.of(0, 20), 1));
 
-        mockMvc.perform(get("/api/v1/seats/by-event/{eventId}/filter", eventId)
+        mockMvc.perform(get("/api/v1/seats")
+                        .param("eventId", eventId.toString())
+                        .param("page", "0").param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.content", hasSize(1)))
+                .andExpect(jsonPath("$.payload.content[0].seatCode", is("A-01")));
+    }
+
+    @Test
+    @DisplayName("GET /seats: Statüye göre filtrelenmiş sayfalı koltuk listesi döner")
+    void getSeats_WithEventIdAndStatus_ShouldReturnPagedResponse() throws Exception {
+        given(seatService.getSeats(eq(eventId), eq(SeatStatus.AVAILABLE), any()))
+                .willReturn(new PageImpl<>(List.of(seatResponseDto), PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/api/v1/seats")
+                        .param("eventId", eventId.toString())
                         .param("status", "AVAILABLE")
                         .param("page", "0").param("size", "20"))
                 .andExpect(status().isOk())
@@ -153,24 +145,24 @@ class SeatControllerTest {
                 .andExpect(jsonPath("$.payload.totalElements", is(1)));
     }
 
-    // ─── GET /api/v1/seats/by-event/{eventId}/available-count ────────────────────
+    // ─── GET /api/v1/seats/available-count?eventId=... ────────────────────────────
 
     @Test
-    @DisplayName("GET /seats/by-event/{eventId}/available-count: Müsait koltuk sayısı döner")
+    @DisplayName("GET /seats/available-count?eventId=...: Müsait koltuk sayısı döner")
     void countAvailableSeats_ShouldReturnCount() throws Exception {
         given(seatService.countAvailableSeats(eventId)).willReturn(120L);
 
-        mockMvc.perform(get("/api/v1/seats/by-event/{eventId}/available-count", eventId))
+        mockMvc.perform(get("/api/v1/seats/available-count").param("eventId", eventId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload", is(120)));
     }
 
     @Test
-    @DisplayName("GET /seats/by-event/{eventId}/available-count: Sıfır koltuk kaldığında 0 döner")
+    @DisplayName("GET /seats/available-count?eventId=...: Sıfır koltuk kaldığında 0 döner")
     void countAvailableSeats_WhenNoneAvailable_ShouldReturnZero() throws Exception {
         given(seatService.countAvailableSeats(eventId)).willReturn(0L);
 
-        mockMvc.perform(get("/api/v1/seats/by-event/{eventId}/available-count", eventId))
+        mockMvc.perform(get("/api/v1/seats/available-count").param("eventId", eventId.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload", is(0)));
     }

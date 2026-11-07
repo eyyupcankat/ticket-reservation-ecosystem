@@ -108,7 +108,7 @@ class SeatServiceTest {
         assertThat(result).isEmpty();
     }
 
-    // ─── getSeatsByEventIdAndStatus ───────────────────────────────────────────────
+    // ─── getSeatsByEventIdAndStatus & getSeats ──────────────────────────────────
 
     @Test
     @DisplayName("getSeatsByEventIdAndStatus: Statüye göre sayfalı koltuklar getirilir")
@@ -116,11 +116,28 @@ class SeatServiceTest {
         // GIVEN
         PageRequest pageable = PageRequest.of(0, 10);
         Page<Seat> seatPage = new PageImpl<>(List.of(seatEntity), pageable, 1);
-        given(seatRepository.findByEventId(eventId, pageable)).willReturn(seatPage);
+        given(seatRepository.findByEventIdAndStatus(eventId, SeatStatus.AVAILABLE, pageable)).willReturn(seatPage);
         given(seatMapper.toResponseDto(seatEntity)).willReturn(seatResponseDto);
 
         // WHEN
         Page<SeatResponseDto> result = seatService.getSeatsByEventIdAndStatus(eventId, SeatStatus.AVAILABLE, pageable);
+
+        // THEN
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(result.getContent().get(0).getSeatCode()).isEqualTo("A-01");
+    }
+
+    @Test
+    @DisplayName("getSeats: İsteğe bağlı filtrelerle (eventId ve status) sayfalı koltukları döner")
+    void getSeats_WithFilters_ShouldReturnPagedDtos() {
+        // GIVEN
+        PageRequest pageable = PageRequest.of(0, 10);
+        Page<Seat> seatPage = new PageImpl<>(List.of(seatEntity), pageable, 1);
+        given(seatRepository.findByEventIdAndStatus(eventId, SeatStatus.AVAILABLE, pageable)).willReturn(seatPage);
+        given(seatMapper.toResponseDto(seatEntity)).willReturn(seatResponseDto);
+
+        // WHEN
+        Page<SeatResponseDto> result = seatService.getSeats(eventId, SeatStatus.AVAILABLE, pageable);
 
         // THEN
         assertThat(result.getTotalElements()).isEqualTo(1);

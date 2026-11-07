@@ -2,12 +2,14 @@ package com.eyyupcankat.ticketreservation.ticket.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
 import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
@@ -28,6 +30,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -71,6 +74,9 @@ class TicketServiceTest {
 
     @Mock
     private TicketMapper ticketMapper;
+
+    @Mock
+    private SecurityService securityService;
 
     @InjectMocks
     private TicketServiceImpl ticketService;
@@ -250,7 +256,7 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("purchaseTicket: LOCKED koltuk için SEAT_ALREADY_RESERVED fırlatılır (Çift Tıklama Senaryosu)")
+    @DisplayName("purchaseTicket: LOCKED koltuk için SEAT_NOT_ELIGIBLE_FOR_LOCK fırlatılır (Çift Tıklama Senaryosu)")
     void purchaseTicket_WhenSeatIsLocked_ShouldThrowBaseException() {
         // GIVEN: Başkası ödeme ekranında (koltuk LOCKED)
         seatEntity.setStatus(SeatStatus.LOCKED);
@@ -262,7 +268,7 @@ class TicketServiceTest {
         assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.SEAT_ALREADY_RESERVED));
+                        .isEqualTo(MessageType.SEAT_NOT_ELIGIBLE_FOR_LOCK));
 
         verify(ticketRepository, never()).save(any());
     }
@@ -313,25 +319,6 @@ class TicketServiceTest {
                         .isEqualTo(MessageType.TICKET_NOT_FOUND));
     }
 
-    // ─── getTicketsByUserId ───────────────────────────────────────────────────────
-
-    @Test
-    @DisplayName("getTicketsByUserId: Kullanıcıya ait biletler sayfalı getirilir")
-    void getTicketsByUserId_ShouldReturnPagedDtos() {
-        // GIVEN
-        PageRequest pageable = PageRequest.of(0, 10);
-        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
-        given(ticketRepository.findByUserId(userId, pageable)).willReturn(ticketPage);
-        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
-
-        // WHEN
-        Page<TicketResponseDto> result = ticketService.getTicketsByUserId(userId, pageable);
-
-        // THEN
-        assertThat(result.getTotalElements()).isEqualTo(1);
-        assertThat(result.getContent().get(0).getUserId()).isEqualTo(userId);
-    }
-
     // ─── initiateRefund ───────────────────────────────────────────────────────────
 
     @Test
@@ -354,10 +341,32 @@ class TicketServiceTest {
     }
 
     @Test
-    @DisplayName("initiateRefund: COMPLETED olmayan bilet için PAYMENT_FAILED fırlatılır")
-    void initiateRefund_WhenTicketIsNotCompleted_ShouldThrowBaseException() {
-        // GIVEN: Bilet henüz PENDING durumunda (ödeme alınmamış)
+    @DisplayName("initiateRefund: PENDING bilet CANCELLED statüsüne geçer ve bağlı koltuk AVAILABLE yapılır")
+    void initiateRefund_WhenTicketIsPending_ShouldCancelTicketAndUnlockSeat() {
+        // GIVEN
         ticketEntity.setStatus(TicketStatus.PENDING);
+        seatEntity.setStatus(SeatStatus.LOCKED);
+
+        given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(ticketMapper.toResponseDto(any())).willReturn(
+                TicketResponseDto.builder().id(ticketId).status(TicketStatus.CANCELLED).build()
+        );
+
+        // WHEN
+        TicketResponseDto result = ticketService.initiateRefund(ticketId);
+
+        // THEN
+        assertThat(result.getStatus()).isEqualTo(TicketStatus.CANCELLED);
+        assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.CANCELLED);
+        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+    }
+
+    @Test
+    @DisplayName("initiateRefund: COMPLETED veya PENDING olmayan bilet için PAYMENT_FAILED fırlatılır")
+    void initiateRefund_WhenTicketIsAlreadyRefunded_ShouldThrowBaseException() {
+        // GIVEN: Bilet zaten REFUNDED durumunda
+        ticketEntity.setStatus(TicketStatus.REFUNDED);
         given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
 
         // WHEN + THEN
@@ -380,23 +389,114 @@ class TicketServiceTest {
                         .isEqualTo(MessageType.TICKET_NOT_FOUND));
     }
 
-    // ─── getTicketsByEventId ──────────────────────────────────────────────────────
+    // ─── searchTickets ────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("getTicketsByEventId: Etkinliğe ait biletler sayfalı getirilir")
-    void getTicketsByEventId_ShouldReturnPagedDtos() {
-        // GIVEN
+    @DisplayName("searchTickets: Başkasının biletleri sorgulandığında ACCESS_DENIED fırlatır")
+    void searchTickets_WhenNotAccountOwner_ShouldThrowAccessDenied() {
         PageRequest pageable = PageRequest.of(0, 10);
+        User currentUser = User.builder().email("user@example.com").role(Role.USER).build();
+        currentUser.setId(UUID.randomUUID());
+
+        TicketFilterRequestDto filter = TicketFilterRequestDto.builder()
+                .userId(userId)
+                .build();
+
+        given(securityService.getAuthenticatedUser()).willReturn(currentUser);
+        given(securityService.isAccountOwner(userId)).willReturn(false);
+
+        assertThatThrownBy(() -> ticketService.searchTickets(filter, pageable))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType()).isEqualTo(MessageType.ACCESS_DENIED));
+    }
+
+    @Test
+    @DisplayName("searchTickets: Etkinlik filtresinde kullanıcı admin/organizer değilse otomatik olarak kendi ID'sine sınırlandırılır")
+    void searchTickets_WhenEventFilterAndNotOrganizerOrAdmin_ShouldScopeToCurrentUser() {
+        PageRequest pageable = PageRequest.of(0, 10);
+        User currentUser = User.builder().email("user@example.com").role(Role.USER).build();
+        currentUser.setId(userId);
+
+        TicketFilterRequestDto filter = TicketFilterRequestDto.builder()
+                .eventId(eventId)
+                .build();
+
+        given(securityService.getAuthenticatedUser()).willReturn(currentUser);
+        given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
         Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
-        given(ticketRepository.findByEventId(eventId, pageable)).willReturn(ticketPage);
+        given(ticketRepository.findAll(any(Specification.class), eq(pageable))).willReturn(ticketPage);
         given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
 
-        // WHEN
-        Page<TicketResponseDto> result = ticketService.getTicketsByEventId(eventId, pageable);
+        Page<TicketResponseDto> result = ticketService.searchTickets(filter, pageable);
 
-        // THEN
         assertThat(result.getTotalElements()).isEqualTo(1);
-        assertThat(result.getContent().get(0).getEventId()).isEqualTo(eventId);
+        // filter.userId currentUser.getId() olarak set edilmiş olmalı
+        assertThat(filter.getUserId()).isEqualTo(userId);
+    }
+
+    @Test
+    @DisplayName("searchTickets: Etkinlik filtresinde kullanıcı organizatör ise tüm katılımcı biletlerini görebilir")
+    void searchTickets_WhenEventFilterAndOrganizer_ShouldAllowFullEventSearch() {
+        PageRequest pageable = PageRequest.of(0, 10);
+        User organizer = User.builder().email("org@example.com").role(Role.ORGANIZER).build();
+        organizer.setId(UUID.randomUUID());
+
+        TicketFilterRequestDto filter = TicketFilterRequestDto.builder()
+                .eventId(eventId)
+                .build();
+
+        given(securityService.getAuthenticatedUser()).willReturn(organizer);
+        given(securityService.isEventOrganizer(eventId)).willReturn(true);
+
+        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
+        given(ticketRepository.findAll(any(Specification.class), eq(pageable))).willReturn(ticketPage);
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        Page<TicketResponseDto> result = ticketService.searchTickets(filter, pageable);
+
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(filter.getUserId()).isNull(); // filter.userId kısıtlanmadı
+    }
+
+    @Test
+    @DisplayName("searchTickets: Parametresiz çağrıda normal kullanıcı yalnızca kendi biletlerini görür")
+    void searchTickets_WhenNoFilterAndNormalUser_ShouldScopeToCurrentUser() {
+        PageRequest pageable = PageRequest.of(0, 10);
+        User currentUser = User.builder().email("user@example.com").role(Role.USER).build();
+        currentUser.setId(userId);
+
+        TicketFilterRequestDto filter = new TicketFilterRequestDto();
+
+        given(securityService.getAuthenticatedUser()).willReturn(currentUser);
+        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
+        given(ticketRepository.findAll(any(Specification.class), eq(pageable))).willReturn(ticketPage);
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        Page<TicketResponseDto> result = ticketService.searchTickets(filter, pageable);
+
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(filter.getUserId()).isEqualTo(userId);
+    }
+
+    @Test
+    @DisplayName("searchTickets: Parametresiz çağrıda Admin tüm biletleri filtresiz görür")
+    void searchTickets_WhenNoFilterAndAdmin_ShouldReturnAllTickets() {
+        PageRequest pageable = PageRequest.of(0, 10);
+        User adminUser = User.builder().email("admin@example.com").role(Role.ADMIN).build();
+        adminUser.setId(UUID.randomUUID());
+
+        TicketFilterRequestDto filter = new TicketFilterRequestDto();
+
+        given(securityService.getAuthenticatedUser()).willReturn(adminUser);
+        Page<Ticket> ticketPage = new PageImpl<>(List.of(ticketEntity), pageable, 1);
+        given(ticketRepository.findAll(any(Specification.class), eq(pageable))).willReturn(ticketPage);
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(ticketResponseDto);
+
+        Page<TicketResponseDto> result = ticketService.searchTickets(filter, pageable);
+
+        assertThat(result.getTotalElements()).isEqualTo(1);
+        assertThat(filter.getUserId()).isNull();
     }
 }
 

@@ -11,6 +11,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,14 +21,19 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
  * Seat domain REST API uç noktaları.
  *
- * <p>Koltuk oluşturma: {@link SeatGenerationService} (Aşama 2.9 → JdbcTemplate batch insert).
- * Koltuk durum geçişleri: State Pattern + Redisson (Aşama 4-5).
+ * <p><b>Mimari Prensipler & Güvenlik (RBAC & Sahiplik):</b>
+ * <ul>
+ *   <li><b>Halka Açık Uçlar:</b> Koltuk listeleme (filtreli/sayfalı), koltuk detay ve kalan koltuk sayısı halka açıktır.</li>
+ *   <li><b>Toplu Koltuk Üretimi:</b> {@code POST /api/v1/seats/bulk} yalnızca {@code ADMIN} veya etkinliği oluşturan organizatör
+ *       ({@code @securityService.isEventOrganizer(#requestDto.eventId)}) tarafından çalıştırılabilir.</li>
+ *   <li><b>REST Normalizasyonu:</b> {@code /by-event/...} URI anti-pattern'leri kaldırılarak
+ *       standart query parametreleri ({@code ?eventId=...&status=...}) yapısına geçilmiştir.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/seats")
@@ -39,15 +45,40 @@ public class SeatController {
 
     /**
      * POST /api/v1/seats/bulk → Bir etkinlik için toplu koltuk üretir (JdbcTemplate.batchUpdate).
+     * Yalnızca ADMIN veya ilgili etkinliğin organizatörü çağırabilir.
+     *
+     * @param requestDto toplu üretim parametreleri (eventId, basePrice, section listesi vb.)
+     * @return üretim özeti DTO'su
      */
     @PostMapping("/bulk")
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#requestDto.eventId)")
     public SeatBulkCreateResponseDto generateBulkSeats(@Valid @RequestBody SeatBulkCreateRequestDto requestDto) {
         return seatGenerationService.generateSeats(requestDto);
     }
 
     /**
-     * GET /api/v1/seats/{id} → ID ile koltuk sorgulama.
+     * GET /api/v1/seats?eventId=...&status=...&page=0&size=20
+     * Etkinlik koltuklarını isteğe bağlı statü filtresiyle sayfalı olarak listeler. Halka açıktır.
+     *
+     * @param eventId  etkinlik UUID (opsiyonel)
+     * @param status   koltuk statüsü filtresi (opsiyonel)
+     * @param pageable sayfa parametreleri
+     * @return sayfalanmış koltuk listesi
+     */
+    @GetMapping
+    public PageResponse<SeatResponseDto> getSeats(
+            @RequestParam(required = false) UUID eventId,
+            @RequestParam(required = false) SeatStatus status,
+            Pageable pageable) {
+        return PageResponse.of(seatService.getSeats(eventId, status, pageable));
+    }
+
+    /**
+     * GET /api/v1/seats/{id} → ID ile koltuk sorgulama. Halka açıktır.
+     *
+     * @param id koltuk UUID
+     * @return koltuk detay DTO'su
      */
     @GetMapping("/{id}")
     public SeatResponseDto getSeatById(@PathVariable UUID id) {
@@ -55,44 +86,14 @@ public class SeatController {
     }
 
     /**
-     * GET /api/v1/seats/by-event/{eventId} → Etkinliğe ait tüm koltukları listele.
+     * GET /api/v1/seats/available-count?eventId=...
+     * Etkinlikteki müsait (AVAILABLE) koltuk sayısını döner. Halka açıktır.
      *
-     * <p>Not: 50.000 koltuklu etkinliklerde bu endpoint büyük payload döner.
-     * Production'da sayfalı versiyonu tercih edilmeli;
-     * bu endpoint salon haritası rendering gibi senaryolar içindir.
+     * @param eventId etkinlik UUID
+     * @return müsait koltuk sayısı
      */
-    @GetMapping("/by-event/{eventId}")
-    public List<SeatResponseDto> getSeatsByEventId(@PathVariable UUID eventId) {
-        return seatService.getSeatsByEventId(eventId);
-    }
-
-    /**
-     * GET /api/v1/seats/by-event/{eventId}/filter?status=AVAILABLE&page=0&size=20
-     * → Statüye göre sayfalı koltuk listesi.
-     *
-     * <p>Kullanım: Kullanıcı "Müsait Koltuklar" sekmesini açtığında
-     * yalnızca AVAILABLE olanlar sayfalı olarak döner.
-     */
-    @GetMapping("/by-event/{eventId}/filter")
-    public PageResponse<SeatResponseDto> getSeatsByEventIdAndStatus(
-            @PathVariable UUID eventId,
-            @RequestParam SeatStatus status,
-            Pageable pageable) {
-        return PageResponse.of(
-                seatService.getSeatsByEventIdAndStatus(eventId, status, pageable)
-        );
-    }
-
-    /**
-     * GET /api/v1/seats/by-event/{eventId}/available-count
-     * → Etkinlikteki müsait koltuk sayısını döner.
-     *
-     * <p>COUNT sorgusu entity yüklemez → Hafif ve hızlı.
-     * Frontend'de "120 koltuk kaldı" gibi gösterimler içindir.
-     */
-    @GetMapping("/by-event/{eventId}/available-count")
-    public long countAvailableSeats(@PathVariable UUID eventId) {
+    @GetMapping("/available-count")
+    public long countAvailableSeats(@RequestParam UUID eventId) {
         return seatService.countAvailableSeats(eventId);
     }
 }
-

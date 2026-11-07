@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -27,12 +28,15 @@ import java.util.UUID;
 /**
  * Event domain REST API uç noktaları.
  *
- * <p>Mimari Notlar:
- * - POST /events: Yeni etkinlik → Organizatör ve tarih iş kuralları servis katmanında.
- * - PATCH /events/{id}/status: Kısmi güncelleme (yalnızca statü).
- *   PUT yerine PATCH kullanıyoruz çünkü kaynağın tamamını değil yalnızca
- *   bir alanını değiştiriyoruz → REST semantik doğruluğu.
- * - Servis katmanı CANCELLED etkinliğin değiştirilmesini engeller.
+ * <p><b>Mimari Notlar & Güvenlik (RBAC & Sahiplik):</b>
+ * <ul>
+ *   <li><b>Halka Açık Uçlar:</b> Etkinlik listeleme (filtreli/sayfalı) ve detay sorgulama halka açıktır.</li>
+ *   <li><b>Etkinlik Oluşturma:</b> {@code POST /api/v1/events} yalnızca {@code ORGANIZER} veya {@code ADMIN} rolleri tarafından yapılabilir.</li>
+ *   <li><b>Statü Güncelleme & Silme:</b> {@code PATCH /api/v1/events/{id}/status} ve {@code DELETE /api/v1/events/{id}}
+ *       yalnızca {@code ADMIN} veya etkinliği oluşturan organizatör ({@code @securityService.isEventOrganizer(#id)}) tarafından çalıştırılabilir.</li>
+ *   <li><b>REST Normalizasyonu:</b> {@code /by-status} URI anti-pattern'i kaldırılmış; {@code GET /api/v1/events} üzerinden
+ *       dinamik query parametresi olarak işlenmesi sağlanmıştır.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/events")
@@ -43,21 +47,23 @@ public class EventController {
 
     /**
      * POST /api/v1/events → Yeni etkinlik oluşturma.
+     * Yalnızca ORGANIZER veya ADMIN rolündeki kullanıcılar etkinlik oluşturabilir.
      *
-     * <p>DTO validasyonları:
-     * - userId: @NotNull
-     * - name: @NotBlank
-     * - date: @NotNull + @Future (geçmiş tarih kabul edilmez)
-     * - venueInfoValid: @AssertTrue (ya venueId ya da venueName+venueAddress gerekli)
+     * @param requestDto etkinlik oluşturma payload'ı
+     * @return oluşturulan etkinlik DTO'su
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")
     public EventResponseDto createEvent(@Valid @RequestBody EventCreateRequestDto requestDto) {
         return eventService.createEvent(requestDto);
     }
 
     /**
-     * GET /api/v1/events/{id} → ID ile etkinlik sorgulama.
+     * GET /api/v1/events/{id} → ID ile etkinlik sorgulama. Halka açıktır.
+     *
+     * @param id etkinlik UUID
+     * @return etkinlik yanıt DTO'su
      */
     @GetMapping("/{id}")
     public EventResponseDto getEventById(@PathVariable UUID id) {
@@ -66,7 +72,11 @@ public class EventController {
 
     /**
      * GET /api/v1/events?name=...&venueName=...&startDateFrom=...&status=...&page=0&size=10
-     * Dinamik filtre kriterlerine ve sayfalama parametrelerine göre etkinlikleri listeler.
+     * Dinamik filtre kriterlerine ve sayfalama parametrelerine göre etkinlikleri listeler. Halka açıktır.
+     *
+     * @param filter   dinamik filtre kriter nesnesi
+     * @param pageable sayfa bilgisi
+     * @return sayfalanmış etkinlik listesi
      */
     @GetMapping
     public PageResponse<EventResponseDto> getAllEvents(
@@ -76,37 +86,30 @@ public class EventController {
     }
 
     /**
-     * GET /api/v1/events/by-status?status=PUBLISHED → Statüye göre sayfalı filtreleme.
+     * PATCH /api/v1/events/{id}/status?status=PUBLISHED → Etkinlik statüsünü günceller.
+     * Yalnızca ADMIN veya etkinliğin sahibi organizatör güncelleyebilir.
      *
-     * <p>Spring enum conversion: "PUBLISHED" string'i otomatik olarak
-     * {@code EventStatus.PUBLISHED} enum'ına dönüştürülür.
-     * Geçersiz değerde {@code MethodArgumentTypeMismatchException} fırlar.
-     */
-    @GetMapping("/by-status")
-    public PageResponse<EventResponseDto> getEventsByStatus(
-            @RequestParam EventStatus status, Pageable pageable) {
-        return PageResponse.of(eventService.getEventsByStatus(status, pageable));
-    }
-
-    /**
-     * PATCH /api/v1/events/{id}/status?status=PUBLISHED → Etkinlik statüsünü güncelle.
-     *
-     * <p>PATCH (PUT değil): Yalnızca statü alanı güncelleniyor.
-     * İş Kuralı: CANCELLED etkinlik tekrar aktif yapılamaz (servis katmanı korur).
+     * @param id     etkinlik UUID
+     * @param status yeni etkinlik statüsü
+     * @return güncellenmiş etkinlik DTO'su
      */
     @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")
     public EventResponseDto updateEventStatus(
             @PathVariable UUID id, @RequestParam EventStatus status) {
         return eventService.updateEventStatus(id, status);
     }
 
     /**
-     * DELETE /api/v1/events/{id} → Etkinliği soft-delete yap.
+     * DELETE /api/v1/events/{id} → Etkinliği mantıksal (soft-delete) olarak siler.
+     * Yalnızca ADMIN veya etkinliğin sahibi organizatör silebilir.
+     *
+     * @param id silinecek etkinlik UUID
      */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")
     public void deleteEvent(@PathVariable UUID id) {
         eventService.deleteEvent(id);
     }
 }
-

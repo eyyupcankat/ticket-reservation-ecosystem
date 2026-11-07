@@ -18,6 +18,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.DelegatingSecurityContextRepository;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 
 /**
  * Enterprise Spring Security ve Rol Bazlı Erişim Denetimi (RBAC) ana yapılandırma sınıfı.
@@ -86,6 +89,18 @@ public class SecurityConfig {
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Mimari Notu (DelegatingSecurityContextRepository):
+                // STATELESS oturum yönetiminde Spring Security varsayılan olarak NullSecurityContextRepository kullanır.
+                // Bu durum, MockMvc slice testlerinde @WithMockUser sahte kimliğinin SecurityContextHolderFilter tarafından
+                // istek başında ezilmesine ve 401 Unauthorized hatasına yol açar.
+                // DelegatingSecurityContextRepository ile hem istek öznitelikleri (RequestAttribute - Production JWT)
+                // hem de sanal test oturumu (HttpSession - MockMvc @WithMockUser) sırayla kontrol edilerek kimliğin korunması sağlanır.
+                .securityContext(securityContext -> securityContext
+                        .securityContextRepository(new DelegatingSecurityContextRepository(
+                                new RequestAttributeSecurityContextRepository(),
+                                new HttpSessionSecurityContextRepository()
+                        ))
+                )
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authEntryPointJwt)
                         .accessDeniedHandler(accessDeniedHandler)
@@ -95,6 +110,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/seats/**").permitAll()
                         .requestMatchers("/swagger-ui/**", "/v3/api-docs/**", "/swagger-ui.html").permitAll()
                         // Geriye kalan tüm uçlar kimlik doğrulaması gerektirir
                         .anyRequest().authenticated()

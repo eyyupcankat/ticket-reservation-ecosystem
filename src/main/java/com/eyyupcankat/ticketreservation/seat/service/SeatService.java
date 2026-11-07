@@ -35,6 +35,16 @@ public interface SeatService {
     Page<SeatResponseDto> getSeatsByEventIdAndStatus(UUID eventId, SeatStatus status, Pageable pageable);
 
     /**
+     * Etkinlik koltuklarını isteğe bağlı statü filtresiyle sayfalı getirir.
+     *
+     * @param eventId  etkinlik UUID (opsiyonel)
+     * @param status   filtre statüsü (opsiyonel)
+     * @param pageable sayfa ve sıralama bilgisi
+     * @return sayfalı SeatResponseDto listesi
+     */
+    Page<SeatResponseDto> getSeats(UUID eventId, SeatStatus status, Pageable pageable);
+
+    /**
      * ID ile koltuk getirir.
      * İş Kuralı: Bulunamazsa SEAT_NOT_FOUND fırlatılır.
      *

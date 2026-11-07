@@ -190,4 +190,28 @@ class TicketRepositoryTest {
         assertThat(ticketRepository.existsBySeatId(seat1.getId())).isTrue();
         assertThat(ticketRepository.existsBySeatId(UUID.randomUUID())).isFalse();
     }
+
+    @Test
+    @DisplayName("Should find tickets by userId and eventId paged")
+    void shouldFindTicketsByUserIdAndEventIdPaged() {
+        // Arrange
+        Ticket ticket = Ticket.builder()
+                .userId(buyer.getId())
+                .seatId(seat1.getId())
+                .eventId(event.getId())
+                .purchasePrice(new BigDecimal("300.00"))
+                .qrCodeHash("HASH-USER-EVENT-TEST")
+                .paymentTransId("PAY-1005")
+                .status(TicketStatus.COMPLETED)
+                .build();
+        entityManager.persistAndFlush(ticket);
+        entityManager.clear();
+
+        // Act
+        Page<Ticket> page = ticketRepository.findByUserIdAndEventId(buyer.getId(), event.getId(), PageRequest.of(0, 10));
+
+        // Assert
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(page.getContent().get(0).getQrCodeHash()).isEqualTo("HASH-USER-EVENT-TEST");
+    }
 }

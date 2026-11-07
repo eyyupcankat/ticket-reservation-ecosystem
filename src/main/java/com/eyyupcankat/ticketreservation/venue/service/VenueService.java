@@ -46,6 +46,16 @@ public interface VenueService {
     Page<VenueResponseDto> getVenuesByCity(String city, Pageable pageable);
 
     /**
+     * Mekanları isim ve/veya şehir kriterlerine göre dinamik olarak sayfalı listeler.
+     *
+     * @param name     mekan adı filtresi (opsiyonel)
+     * @param city     şehir filtresi (opsiyonel)
+     * @param pageable sayfa ve sıralama bilgisi
+     * @return sayfalı VenueResponseDto listesi
+     */
+    Page<VenueResponseDto> getVenues(String name, String city, Pageable pageable);
+
+    /**
      * Tüm aktif mekanları sayfalı getirir.
      *
      * @param pageable sayfa bilgisi

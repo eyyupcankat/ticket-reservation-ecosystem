@@ -60,5 +60,11 @@ public class EventFilterRequestDto {
      * Onaylanmış etkinlik filtresi (true: sadece onaylılar, false: onaysızlar, null: hepsi).
      */
     private Boolean isVerified;
+
+    /**
+     * İptal edilmiş (CANCELLED) etkinlikleri aramaya dahil etme bayrağı (varsayılan: false).
+     */
+    @Builder.Default
+    private Boolean includeCancelled = false;
 }
 

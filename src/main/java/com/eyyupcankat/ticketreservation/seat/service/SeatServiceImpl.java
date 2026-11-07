@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 
 import java.util.List;
 import java.util.UUID;
@@ -19,11 +20,15 @@ import java.util.UUID;
 /**
  * SeatService'in production implementasyonu.
  *
- * <p>Bu sınıf yalnızca okuma ve basit sorgulama operasyonlarını barındırır.
- * Kritik iş mantıkları (kilit alma, durum geçiş - State Pattern, Redisson) ilerleyen
+ * <p>
+ * Bu sınıf yalnızca okuma ve basit sorgulama operasyonlarını barındırır.
+ * Kritik iş mantıkları (kilit alma, durum geçiş - State Pattern, Redisson)
+ * ilerleyen
  * aşamalarda ayrı servisler olarak izole edilecektir (SRP).
  *
- * <p>Koltuk yazma işlemleri (toplu oluşturma) SeatGenerationService'e delege edilecektir (SRP).
+ * <p>
+ * Koltuk yazma işlemleri (toplu oluşturma) SeatGenerationService'e delege
+ * edilecektir (SRP).
  */
 @Slf4j
 @Service
@@ -36,7 +41,9 @@ public class SeatServiceImpl implements SeatService {
     /**
      * Bir etkinliğe ait tüm koltukları getirir.
      *
-     * <p>Not: 50.000 koltuklu etkinliklerde bu metot sayfalama olmadan çağrılmamalıdır.
+     * <p>
+     * Not: 50.000 koltuklu etkinliklerde bu metot sayfalama olmadan
+     * çağrılmamalıdır.
      * Bu aşama için uygun; büyük veri kümesinde Aşama 2.9 ile SeatGenerationService
      * ve sayfalı endpoint eklenecektir.
      */
@@ -44,27 +51,47 @@ public class SeatServiceImpl implements SeatService {
     @Transactional(readOnly = true)
     public List<SeatResponseDto> getSeatsByEventId(UUID eventId) {
         return seatMapper.toResponseDtoList(
-                seatRepository.findByEventId(eventId)
-        );
+                seatRepository.findByEventId(eventId));
     }
 
     /**
      * Statüye göre sayfalı koltuk listesi getirir.
      *
-     * <p>Kullanım senaryosu: Kullanıcı "Mevcut koltuklar" sekmesini açtığında
+     * <p>
+     * Kullanım senaryosu: Kullanıcı "Mevcut koltuklar" sekmesini açtığında
      * yalnızca AVAILABLE olanlar gösterilir, SOLD olanlar gizlenir.
      */
     @Override
     @Transactional(readOnly = true)
     public Page<SeatResponseDto> getSeatsByEventIdAndStatus(UUID eventId, SeatStatus status, Pageable pageable) {
-        return seatRepository.findByEventId(eventId, pageable)
+        return seatRepository.findByEventIdAndStatus(eventId, status, pageable)
                 .map(seatMapper::toResponseDto);
+    }
+
+    /**
+     * Etkinlik koltuklarını isteğe bağlı statü filtresiyle sayfalı getirir.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public Page<SeatResponseDto> getSeats(UUID eventId, SeatStatus status, Pageable pageable) {
+        Page<Seat> seats;
+        if (eventId != null && status != null) {
+            seats = seatRepository.findByEventIdAndStatus(eventId, status, pageable);
+        } else if (eventId != null) {
+            seats = seatRepository.findByEventId(eventId, pageable);
+        } else if (status != null) {
+            seats = seatRepository.findByStatus(status, pageable);
+        } else {
+            seats = seatRepository.findAll(pageable);
+        }
+        return seats.map(seatMapper::toResponseDto);
     }
 
     /**
      * ID ile koltuk getirir.
      *
-     * <p>İş Kuralı: Koltuk bulunamazsa SEAT_NOT_FOUND fırlatılır.
+     * <p>
+     * İş Kuralı: Koltuk bulunamazsa SEAT_NOT_FOUND fırlatılır.
      * Seat entity'de @SQLRestriction yoktur (soft-delete uygulanmamıştır),
      * bu nedenle fiziksel kayıt aranır.
      */
@@ -79,7 +106,9 @@ public class SeatServiceImpl implements SeatService {
     /**
      * Bir etkinlikteki müsait koltuk sayısını döner.
      *
-     * <p>COUNT sorgusu: Repository'deki countByEventIdAndStatus() JPQL COUNT kullandığından
+     * <p>
+     * COUNT sorgusu: Repository'deki countByEventIdAndStatus() JPQL COUNT
+     * kullandığından
      * tüm entity'leri bellekte yüklemez → performanslı.
      */
     @Override
@@ -88,4 +117,3 @@ public class SeatServiceImpl implements SeatService {
         return seatRepository.countByEventIdAndStatus(eventId, SeatStatus.AVAILABLE);
     }
 }
-

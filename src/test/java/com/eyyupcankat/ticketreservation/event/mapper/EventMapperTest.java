@@ -29,8 +29,6 @@ class EventMapperTest {
         EventCreateRequestDto dto = EventCreateRequestDto.builder()
                 .userId(userId)
                 .venueId(venueId)
-                .venueName("Zorlu PSM")
-                .venueAddress("Levazim")
                 .name("Rock Festival")
                 .date(eventDate)
                 .eventDetails("{\"headliner\":\"Duman\"}")
@@ -42,8 +40,6 @@ class EventMapperTest {
         assertThat(entity).isNotNull();
         assertThat(entity.getUserId()).isEqualTo(userId);
         assertThat(entity.getVenueId()).isEqualTo(venueId);
-        assertThat(entity.getVenueName()).isEqualTo("Zorlu PSM");
-        assertThat(entity.getVenueAddress()).isEqualTo("Levazim");
         assertThat(entity.getName()).isEqualTo("Rock Festival");
         assertThat(entity.getDate()).isEqualTo(eventDate);
         assertThat(entity.getEventDetails()).isEqualTo("{\"headliner\":\"Duman\"}");

@@ -35,6 +35,9 @@
       1. What the class/method does and why it exists in the architecture.
       2. The flow of execution and handling of edge/error cases.
       3. Method parameters and return values.
+    - **Critical Configurations & Architectural Nuances:** Any non-trivial configuration, framework subtlety, workaround, or dual-purpose design (e.g., `DelegatingSecurityContextRepository`, custom beans, filter orders, edge-case security bridges) MUST include concise inline comments explaining:
+      1. What problem it solves.
+      2. Why that specific implementation/strategy was chosen instead of defaults.
 
 ## 4. Context & Token Optimization Rule
 - Do not request to read the entire codebase unless explicitly instructed.

@@ -63,9 +63,11 @@ public final class EventSpecification {
                 predicates.add(cb.lessThanOrEqualTo(root.get("date"), filter.getStartDateTo()));
             }
 
-            // 4. Etkinlik statüsü filtresi
+            // 4. Etkinlik statüsü filtresi (Spesifik verilmemişse ve includeCancelled false ise CANCELLED hariç tutulur)
             if (filter.getStatus() != null) {
                 predicates.add(cb.equal(root.get("status"), filter.getStatus()));
+            } else if (!Boolean.TRUE.equals(filter.getIncludeCancelled())) {
+                predicates.add(cb.notEqual(root.get("status"), EventStatus.CANCELLED));
             }
 
             // 5. Organizatör kullanıcı ID filtresi

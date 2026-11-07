@@ -101,10 +101,9 @@ class EventControllerTest {
     void createEvent_WithValidPayload_ShouldReturn201() throws Exception {
         EventCreateRequestDto request = EventCreateRequestDto.builder()
                 .userId(organizerId)
+                .venueId(UUID.randomUUID())
                 .name("Rock Concert")
                 .date(LocalDateTime.now().plusDays(10))
-                .venueName("Zorlu PSM")
-                .venueAddress("Istanbul")
                 .build();
 
         given(eventService.createEvent(any())).willReturn(eventResponseDto);
@@ -123,10 +122,9 @@ class EventControllerTest {
     void createEvent_WithBlankName_ShouldReturn400() throws Exception {
         EventCreateRequestDto request = EventCreateRequestDto.builder()
                 .userId(organizerId)
+                .venueId(UUID.randomUUID())
                 .name("")
                 .date(LocalDateTime.now().plusDays(10))
-                .venueName("Venue")
-                .venueAddress("Address")
                 .build();
 
         mockMvc.perform(post("/api/v1/events")
@@ -137,9 +135,8 @@ class EventControllerTest {
     }
 
     @Test
-    @DisplayName("POST /events: Venue bilgisi eksikse @AssertTrue ile 400 döner")
+    @DisplayName("POST /events: Venue bilgisi eksikse @NotNull ile 400 döner")
     void createEvent_WithoutVenueInfo_ShouldReturn400() throws Exception {
-        // Ne venueId ne de venueName/venueAddress verilmiyor → cross-field validation fail
         EventCreateRequestDto request = EventCreateRequestDto.builder()
                 .userId(organizerId)
                 .name("Test Event")
@@ -150,17 +147,16 @@ class EventControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message.venueInfoValid").exists());
+                .andExpect(jsonPath("$.message.venueId").exists());
     }
 
     @Test
     @DisplayName("POST /events: Null userId ile 400 döner")
     void createEvent_WithNullUserId_ShouldReturn400() throws Exception {
         EventCreateRequestDto request = EventCreateRequestDto.builder()
+                .venueId(UUID.randomUUID())
                 .name("Test Event")
                 .date(LocalDateTime.now().plusDays(10))
-                .venueName("Venue")
-                .venueAddress("Address")
                 .build();
 
         mockMvc.perform(post("/api/v1/events")
@@ -225,15 +221,15 @@ class EventControllerTest {
                 .andExpect(jsonPath("$.payload.totalElements", is(1)));
     }
 
-    // ─── GET /api/v1/events/by-status ────────────────────────────────────────────
+    // ─── GET /api/v1/events?status=... ──────────────────────────────────────────
 
     @Test
-    @DisplayName("GET /events/by-status: Statüye göre filtrelenmiş etkinlik listesi döner")
+    @DisplayName("GET /events?status=...: Statüye göre filtrelenmiş etkinlik listesi döner")
     void getEventsByStatus_ShouldReturnFilteredPage() throws Exception {
-        given(eventService.getEventsByStatus(eq(EventStatus.PUBLISHED), any()))
+        given(eventService.searchEvents(any(EventFilterRequestDto.class), any()))
                 .willReturn(new PageImpl<>(List.of(eventResponseDto), PageRequest.of(0, 10), 1));
 
-        mockMvc.perform(get("/api/v1/events/by-status")
+        mockMvc.perform(get("/api/v1/events")
                         .param("status", "PUBLISHED")
                         .param("page", "0").param("size", "10"))
                 .andExpect(status().isOk())

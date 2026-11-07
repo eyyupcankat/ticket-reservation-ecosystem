@@ -45,35 +45,38 @@ class EventCreateRequestDtoTest {
     }
 
     @Test
-    @DisplayName("Should pass validation when ad-hoc venue name and address are provided")
-    void shouldPass_WhenAdHocVenueProvided() {
+    @DisplayName("Should fail validation when venueId is null")
+    void shouldFail_WhenVenueIdIsNull() {
         EventCreateRequestDto dto = createValidBaseBuilder()
-                .venueName("Kadıköy Sahne")
-                .venueAddress("Caferağa Mah. No:10")
+                .venueId(null)
                 .build();
-
-        Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
-
-        assertThat(violations).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Should fail validation when all venue fields are empty")
-    void shouldFail_WhenAllVenueFieldsEmpty() {
-        EventCreateRequestDto dto = createValidBaseBuilder().build();
 
         Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
 
         assertThat(violations).hasSize(1);
         assertThat(violations.iterator().next().getMessage())
-                .contains("Either venueId or both venueName and venueAddress must be provided");
+                .contains("Venue ID is required");
     }
 
     @Test
-    @DisplayName("Should fail validation when only venueName is provided without venueAddress")
-    void shouldFail_WhenOnlyVenueNameProvided() {
+    @DisplayName("Should fail validation when name is blank")
+    void shouldFail_WhenNameIsBlank() {
         EventCreateRequestDto dto = createValidBaseBuilder()
-                .venueName("Incomplete Venue")
+                .venueId(UUID.randomUUID())
+                .name("")
+                .build();
+
+        Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
+
+        assertThat(violations).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Should fail validation when date is in the past")
+    void shouldFail_WhenDateIsInPast() {
+        EventCreateRequestDto dto = createValidBaseBuilder()
+                .venueId(UUID.randomUUID())
+                .date(LocalDateTime.now().minusDays(1))
                 .build();
 
         Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);

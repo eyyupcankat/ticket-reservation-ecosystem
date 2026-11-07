@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.ticket.controller;
 
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
+import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
 import com.eyyupcankat.ticketreservation.ticket.service.TicketService;
@@ -8,7 +9,9 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -21,80 +24,90 @@ import java.util.UUID;
 /**
  * Ticket domain REST API uç noktaları.
  *
- * <p>Güvenlik Notları:
- * - Purchase price client'tan ALINMAZ (Price Tampering koruması).
- *   DTO'da fiyat alanı yoktur; sunucu koltuğun DB fiyatını kullanır.
- * - İleride @Idempotent AOP anotasyonu ile çift tıklama koruması eklenecek (Aşama 5.4).
- * - Aşama 3'te @PreAuthorize ile RBAC koruması eklenecek.
+ * <p>
+ * <b>Güvenlik & Mimari Notlar (RBAC & Sahiplik):</b>
+ * <ul>
+ * <li><b>Price Tampering Koruması:</b> Purchase price client payload'ından ASLA
+ * alınmaz; koltuğun veritabanındaki fiyatı baz alınır.</li>
+ * <li><b>Satın Alma Ucu:</b> {@code POST /api/v1/tickets}
+ * yalnızca {@code USER} veya {@code ADMIN} rolleri tarafından çağrılabilir
+ * ({@code @PreAuthorize("hasAnyRole('USER', 'ADMIN')")}).</li>
+ * <li><b>Bilet Listeleme:</b> {@code GET /api/v1/tickets} oturum açmış
+ * kullanıcılar ({@code @PreAuthorize("isAuthenticated()")}) içindir.
+ * Parametresiz çağrıda normal kullanıcı kendi biletlerini, Admin tüm biletleri
+ * görür.
+ * Belirli kullanıcı veya etkinlik sorgulandığında servis katmanında sahiplik
+ * (IDOR) denetlenir.</li>
+ * <li><b>Bilet Detayı & İade:</b> {@code GET /api/v1/tickets/{id}} ve
+ * {@code POST /api/v1/tickets/{id}/refund}
+ * yalnızca {@code ADMIN} veya biletin asıl sahibi
+ * ({@code @securityService.isTicketOwner(#id)}) tarafından
+ * çalıştırılabilir.</li>
+ * <li><b>REST Normalizasyonu:</b> {@code /by-user/...} ve {@code /by-event/...}
+ * URI anti-pattern'leri kaldırılmıştır.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/tickets")
-@RequiredArgsConstructor
+@RequiredArgsConstructor()
 public class TicketController {
 
     private final TicketService ticketService;
 
     /**
-     * POST /api/v1/tickets/purchase → Bilet satın alma.
+     * POST /api/v1/tickets → Bilet satın alma.
+     * Yalnızca USER veya ADMIN rolündeki kullanıcılar bilet satın alabilir.
      *
-     * <p>İş akışı (servis katmanında):
-     * 1. Kullanıcı kontrolü
-     * 2. Koltuk kontrolü + müsaitlik
-     * 3. Etkinlik kontrolü
-     * 4. Koltuğu SOLD yap
-     * 5. Ticket entity oluştur
-     *
-     * <p>@ResponseStatus(CREATED): Başarılı satın alma 201 döner.
+     * @param requestDto satın alma payload'ı
+     * @return oluşturulan bilet detay DTO'su
      */
-    @PostMapping("/purchase")
+    @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
     public TicketResponseDto purchaseTicket(@Valid @RequestBody TicketPurchaseRequestDto requestDto) {
         return ticketService.purchaseTicket(requestDto);
     }
 
     /**
+     * GET /api/v1/tickets?userId=...&eventId=...&status=...&page=0&size=10
+     * Biletleri dinamik Criteria API ile sayfalı listeler. Giriş yapmış kullanıcılar erişebilir.
+     *
+     * @param filter   filtreleme kriterleri
+     * @param pageable sayfa parametreleri
+     * @return sayfalanmış bilet listesi
+     */
+    @GetMapping
+    @PreAuthorize("isAuthenticated()")
+
+    public PageResponse<TicketResponseDto> searchTickets(
+            @ModelAttribute TicketFilterRequestDto filter,
+            Pageable pageable) {
+        return PageResponse.of(ticketService.searchTickets(filter, pageable));
+    }
+
+    /**
      * GET /api/v1/tickets/{id} → Bilet detayı sorgulama.
+     * Yalnızca ADMIN veya biletin sahibi erişebilir.
+     *
+     * @param id bilet UUID
+     * @return bilet detay DTO'su
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")
     public TicketResponseDto getTicketById(@PathVariable UUID id) {
         return ticketService.getTicketById(id);
     }
 
     /**
-     * GET /api/v1/tickets/by-user/{userId}?page=0&size=10 → Kullanıcı biletleri.
+     * POST /api/v1/tickets/{id}/refund → İade talebi başlatma.
+     * Yalnızca ADMIN veya biletin sahibi başlatabilir.
      *
-     * <p>Kullanım: "Biletlerim" ekranı. Sayfalı dönüş ile
-     * çok biletli kullanıcılarda performans korunur.
-     */
-    @GetMapping("/by-user/{userId}")
-    public PageResponse<TicketResponseDto> getTicketsByUserId(
-            @PathVariable UUID userId, Pageable pageable) {
-        return PageResponse.of(ticketService.getTicketsByUserId(userId, pageable));
-    }
-
-    /**
-     * GET /api/v1/tickets/by-event/{eventId}?page=0&size=10 → Etkinlik biletleri.
-     *
-     * <p>Kullanım: Organizatörün satış takip paneli.
-     */
-    @GetMapping("/by-event/{eventId}")
-    public PageResponse<TicketResponseDto> getTicketsByEventId(
-            @PathVariable UUID eventId, Pageable pageable) {
-        return PageResponse.of(ticketService.getTicketsByEventId(eventId, pageable));
-    }
-
-    /**
-     * POST /api/v1/tickets/{id}/refund → İade talebi başlat.
-     *
-     * <p>İş Kuralı: Yalnızca COMPLETED biletler iade alabilir.
-     * Statü REFUND_PENDING'e geçer; asenkron ödeme iadesi Aşama 6'da.
-     *
-     * <p>POST (PUT/PATCH değil): İade yeni bir işlem/süreç başlatır,
-     * mevcut kaynağı düzenlemez → POST semantiği uygundur.
+     * @param id iade edilecek bilet UUID
+     * @return güncellenmiş bilet DTO'su (REFUND_PENDING)
      */
     @PostMapping("/{id}/refund")
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")
     public TicketResponseDto initiateRefund(@PathVariable UUID id) {
         return ticketService.initiateRefund(id);
     }
 }
-

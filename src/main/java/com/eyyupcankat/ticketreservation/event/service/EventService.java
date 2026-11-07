@@ -54,15 +54,6 @@ public interface EventService {
     Page<EventResponseDto> searchEvents(EventFilterRequestDto filter, Pageable pageable);
 
     /**
-     * Statüye göre etkinlikleri sayfalı getirir.
-     *
-     * @param status   filtre statüsü (DRAFT, PUBLISHED, CANCELLED)
-     * @param pageable sayfa bilgisi
-     * @return sayfalı EventResponseDto listesi
-     */
-    Page<EventResponseDto> getEventsByStatus(EventStatus status, Pageable pageable);
-
-    /**
      * Etkinlik statüsünü günceller.
      * İş Kuralı: CANCELLED etkinlik yeniden aktif edilemez (EVENT_ALREADY_CANCELLED).
      *

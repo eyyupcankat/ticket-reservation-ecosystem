@@ -79,7 +79,7 @@ Bu aşamada:
 ---
 
 ### Görev 3.3: Spring Security Konfigürasyonu, Rol ve Sahiplik Bazlı Erişim Denetimi (RBAC & Ownership) ve REST Normalizasyonu
-- [ ] 1. `common.security.config.SecurityConfig`:
+- [x] 1. `common.security.config.SecurityConfig`:
   - `@Configuration`, `@EnableWebSecurity`, `@EnableMethodSecurity(prePostEnabled = true)`.
   - `SecurityFilterChain` bean tanımı:
     - `csrf(AbstractHttpConfigurer::disable)` (Stateless REST API).
@@ -95,14 +95,14 @@ Bu aşamada:
       - `/swagger-ui/**`, `/v3/api-docs/**`, `/swagger-ui.html`
     - **Korumalı (Yetki Gerektiren / authenticated):**
       - Diğer tüm endpoint'ler kimlik doğrulaması (`authenticated()`) gerektirir ve controller seviyesinde `@PreAuthorize` ile korunur.
-- [ ] 2. `PasswordEncoder` Bean (`BCryptPasswordEncoder(12)`) ve `AuthenticationManager` Bean (`AuthenticationConfiguration.getAuthenticationManager()`).
-- [ ] 3. `common.security.service.SecurityService` (SpEL Sahiplik ve Rol Servisi):
+- [x] 2. `PasswordEncoder` Bean (`BCryptPasswordEncoder(12)`) ve `AuthenticationManager` Bean (`AuthenticationConfiguration.getAuthenticationManager()`).
+- [x] 3. `common.security.service.SecurityService` (SpEL Sahiplik ve Rol Servisi):
   - `getAuthenticatedUser()`: `SecurityContextHolder`'dan aktif kullanıcıyı çeker; oturum yoksa `BaseException(MessageType.UNAUTHORIZED)` fırlatır (Fail-Secure).
   - `isAccountOwner(UUID userId)`: Aktif kullanıcı verilen `userId`'nin sahibi veya ADMIN ise `true` döner.
   - `isVenueOwner(UUID venueId)`: Aktif kullanıcı verilen mekanın oluşturanı (`createdBy == email`) veya ADMIN ise `true` döner.
   - `isEventOrganizer(UUID eventId)`: Aktif kullanıcı verilen etkinliğin sahibi (`event.userId == currentUser.id`) veya ADMIN ise `true` döner.
   - `isTicketOwner(UUID ticketId)`: Aktif kullanıcı verilen biletin sahibi (`ticket.userId == currentUser.id`) veya ADMIN ise `true` döner.
-- [ ] 4. Repository & Service Katmanı Destekleri:
+- [x] 4. Repository & Service Katmanı Destekleri:
   - `TicketRepository`: `Page<Ticket> findByUserIdAndEventId(UUID userId, UUID eventId, Pageable pageable)` sorgusu.
   - `SeatRepository`: `Page<Seat> findByEventIdAndStatus(UUID eventId, SeatStatus status, Pageable pageable)` sorgusu.
   - `VenueRepository`: `Page<Venue> findByNameContainingIgnoreCaseAndCityIgnoreCase(String name, String city, Pageable pageable)` sorgusu.
@@ -111,7 +111,7 @@ Bu aşamada:
     - `getMyTickets(pageable)`: `getTickets(null, null, pageable)` metoduna delege eder.
   - `SeatService` & `SeatServiceImpl`:
     - `getSeats(UUID eventId, SeatStatus status, Pageable pageable)`: Etkinlik koltuklarını isteğe bağlı statü filtresiyle sayfalı getirir.
-- [ ] 5. Katı REST Normalizasyonu ve Controller Seviyesinde Metot Yetkilendirmeleri (`@PreAuthorize`):
+- [x] 5. Katı REST Normalizasyonu ve Controller Seviyesinde Metot Yetkilendirmeleri (`@PreAuthorize`):
   - **Genel Kural:** `/by-...` ve `/my-...` URI anti-pattern'leri kaldırılacak; sorgu parametreleri (`?param=...`) kullanılacaktır.
   - **User Domain (`UserController` - `/api/v1/users`):**
     - `POST /api/v1/users` -> `@PreAuthorize("hasRole('ADMIN')")`
@@ -142,13 +142,54 @@ Bu aşamada:
     - `GET /api/v1/tickets` -> `@PreAuthorize("isAuthenticated()")` (`?userId=...&eventId=...&page=...`)
     - `GET /api/v1/tickets/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")`
     - `POST /api/v1/tickets/{id}/refund` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")`
-- [ ] 6. **Spring Boot 4 / Spring 7 Test Standartları:**
+- [x] 6. **Spring Boot 4 / Spring 7 Test Standartları:**
   - Mock bağımlılıklar için `@MockBean` yerine Spring 7 `@MockitoBean` (`org.springframework.test.context.bean.override.mockito.MockitoBean`) kullanılmalıdır.
   - `WebMvcTest` için `org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest` import edilmelidir.
-- [ ] 7. **TDD / RBAC, Sahiplik ve REST Normalizasyon Testleri:**
+- [x] 7. **TDD / RBAC, Sahiplik ve REST Normalizasyon Testleri:**
   - `SecurityServiceTest`: 8 birim testi (tüm sahiplik metotları, Admin üstünlüğü ve fail-secure istisnaları).
   - Normalize edilen controller uçları için birim/slice testlerinin güncellenmesi (`UserControllerTest`, `VenueControllerTest`, `EventControllerTest`, `SeatControllerTest`, `TicketControllerTest`, `SeatServiceTest`, `TicketServiceTest`).
   - `SecurityRbacTest`: 401 Unauthorized, 403 Forbidden (rol yetersizliği ve sahiplik ihlalleri), 200/201 Yetkili başarı senaryoları ve Public uç testleri.
+
+---
+
+### Görev 3.3.1: Aşama 3.3 Mimari ve Domain İyileştirmeleri (Refactoring & Enterprise Best-Practices)
+- [x] 1. `SecurityService` Fail-Secure Parametre Validasyonu:
+  - `isAccountOwner`, `isVenueOwner`, `isEventOrganizer`, `isTicketOwner` metotlarında hedef ID parametresi `null` geldiğinde sessizce `false` dönülmeyecek; `BaseException(MessageType.DATA_INTEGRITY_VIOLATION, "Target ID for authorization check cannot be null")` ile açık ve fail-secure istisna fırlatılacak.
+- [x] 2. `EventCreateRequestDto` ve `EventService` Ad-Hoc Venue Temizliği:
+  - Organizatörler kendi mekanlarını oluşturabildiği için `venueName` ve `venueAddress` alanları ile `@AssertTrue isVenueInfoValid()` validasyonu kaldırılacak.
+  - `@NotNull UUID venueId` zorunlu tutulacak; `EventServiceImpl.createEvent` mekanı veritabanından çekip doğruluğunu kontrol edecek ve `venueName`, `venueAddress` değerlerini entity'ye mühürleyecek.
+- [x] 3. Çok Katmanlı Mekan Görünürlüğü (Multi-Tenant Venue Visibility):
+  - `GET /api/v1/venues` ucu için:
+    - **ADMIN:** Tüm mekanları (global ve organizatör özel) listeler.
+    - **ORGANIZER:** Yalnızca Admin tarafından oluşturulmuş genel/global mekanları (`createdBy == ADMIN` / `SYSTEM`) ve kendi oluşturduğu özel mekanları (`createdBy == currentOrganizer.email`) listeler.
+    - **USER / Anonim:** Yalnızca Admin tarafından oluşturulmuş genel/global mekanları listeler.
+- [x] 4. Mekan Benzersizlik (Uniqueness) Kriteri:
+  - Mekan tekilliği yalnızca `name` yerine fiziksel gerçekliğe uygun olarak `city` ve `address` (büyük/küçük harf duyarsız ve trim edilmiş) bileşimi üzerinden tanımlanacak.
+- [x] 5. Mekan Oluşturma Mükerrerlik Denetimi (createVenue Already-Exists Scoping):
+  - **Admin isteklerinde:** Yalnızca Global Mekanlar arasında mükerrerlik denetlenecek (daha önce bir organizatörün özel olarak açtığı adres Admin'in resmi global mekan oluşturmasını engellemeyecek).
+  - **Organizatör isteklerinde:** Hem Global Mekanlar hem de o organizatörün kendi mekanları taranacak (globalde veya kendi kataloğunda zaten varsa mükerrerlik engellenecek).
+- [x] 6. `EventServiceImpl` Ölü Kod Temizliği & İptal Edilmemişleri Listeleme:
+  - Controller'da karşılığı kalmayan `getEventsByStatus` kaldırılacak.
+  - `EventFilterRequestDto` ve `EventSpecification` üzerinden arama yaparken, açıkça statü filtresi verilmemişse varsayılan olarak `status != CANCELLED` filtrelemesi uygulanacak (müşteri ekranında iptal edilmiş konserlerin gizlenmesi).
+- [x] 7. `TicketController` Katı REST Ucu:
+  - `POST /api/v1/tickets/purchase` kaldırılacak; standart RESTful kaynak oluşturma standardı olarak yalnızca `POST /api/v1/tickets` kullanılacak.
+- [x] 8. Bilet Satın Almada Statü Ayrımı (`LOCKED` vs `SOLD`) ve Venue Güvencesi:
+  - `TicketServiceImpl.purchaseTicket` metodunda:
+    - Koltuk `SOLD` ise: `SEAT_ALREADY_RESERVED`.
+    - Koltuk `LOCKED` ise: `SEAT_NOT_ELIGIBLE_FOR_LOCK` (10 dk ödeme kilit durumuna özel hata).
+  - `event.getVenueName()` zorunlu olacağı için mapper dönüşündeki `"N/A"` ternary fallback'i kaldırılacak.
+- [x] 9. `TicketFilterRequestDto` ve `TicketSpecification` (Criteria API) Geçişi:
+  - Dağınık repository/servis metotları (`findByUserId`, `findByEventId`) yerine `TicketFilterRequestDto` (`userId`, `eventId`, `status`) ve `TicketSpecification` yazılarak esnek, birleşik sorgulama altyapısına geçilecek.
+- [x] 10. Etkinlik Biletlerinde Rol ve Sahiplik Ayrımı (Role-Based Event Ticket Scoping):
+  - Bir `eventId` ile bilet sorgulandığında:
+    - Kullanıcı etkinliğin organizatörü veya Admin ise: O etkinliğe ait satılan **tüm biletleri** görebilir.
+    - Kullanıcı standart `USER` ise: Yalnızca **kendisinin o etkinliğe ait biletlerini** görebilir (başkalarının biletlerine erişemez).
+- [x] 11. `getMyTickets` Ölü Kod Temizliği:
+  - Controller'da çağrılmayan ve doğrudan `getTickets` tarafından karşılanan `getMyTickets` metodu arayüz ve implementasyondan silinecek.
+- [x] 12. Bilet İptal ve İade Ayrımı (`PENDING` -> `CANCELLED` & `COMPLETED` -> `REFUND_PENDING`):
+  - `TicketStatus` enum'ına `CANCELLED` statüsü eklenecek.
+  - `COMPLETED` bilet için `initiateRefund` çağrıldığında `REFUND_PENDING` yapılacak.
+  - `PENDING` bilet iptal edildiğinde doğrudan `CANCELLED` yapılacak ve bağlı koltuk tekrar `SeatStatus.AVAILABLE` haline getirilecek.
 
 ---
 

@@ -12,6 +12,8 @@ import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
+import com.eyyupcankat.ticketreservation.venue.entity.Venue;
+import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -40,7 +42,8 @@ import static org.mockito.Mockito.verify;
 /**
  * EventServiceImpl için JUnit 5 + Mockito Unit Testleri.
  *
- * <p>Kritik Test Senaryoları:
+ * <p>
+ * Kritik Test Senaryoları:
  * - Organizatör kullanıcı bulunamazsa kayıt yapılmaz.
  * - Geçmiş tarihli etkinlik oluşturulamaz.
  * - CANCELLED etkinlik tekrar aktive edilemez.
@@ -49,261 +52,295 @@ import static org.mockito.Mockito.verify;
 @DisplayName("EventService Unit Tests")
 class EventServiceTest {
 
-    @Mock
-    private EventRepository eventRepository;
+        @Mock
+        private EventRepository eventRepository;
 
-    @Mock
-    private UserRepository userRepository;
+        @Mock
+        private UserRepository userRepository;
 
-    @Mock
-    private EventMapper eventMapper;
+        @Mock
+        private VenueRepository venueRepository;
 
-    @InjectMocks
-    private EventServiceImpl eventService;
+        @Mock
+        private EventMapper eventMapper;
 
-    private UUID eventId;
-    private UUID organizerId;
-    private User organizerEntity;
-    private Event eventEntity;
-    private EventResponseDto eventResponseDto;
-    private EventCreateRequestDto createRequestDto;
+        @InjectMocks
+        private EventServiceImpl eventService;
 
-    @BeforeEach
-    void setUp() {
-        eventId = UUID.randomUUID();
-        organizerId = UUID.randomUUID();
+        private UUID eventId;
+        private UUID organizerId;
+        private UUID venueId;
+        private User organizerEntity;
+        private Venue venueEntity;
+        private Event eventEntity;
+        private EventResponseDto eventResponseDto;
+        private EventCreateRequestDto createRequestDto;
 
-        organizerEntity = User.builder()
-                .email("organizer@example.com")
-                .role(Role.ORGANIZER)
-                .build();
-        organizerEntity.setId(organizerId);
+        @BeforeEach
+        void setUp() {
+                eventId = UUID.randomUUID();
+                organizerId = UUID.randomUUID();
+                venueId = UUID.randomUUID();
 
-        eventEntity = Event.builder()
-                .userId(organizerId)
-                .name("Rock Concert")
-                .date(LocalDateTime.now().plusDays(10))
-                .venueName("Zorlu PSM")
-                .venueAddress("Istanbul")
-                .status(EventStatus.DRAFT)
-                .build();
-        eventEntity.setId(eventId);
-        eventEntity.setCreatedAt(LocalDateTime.now());
-        eventEntity.setUpdatedAt(LocalDateTime.now());
+                organizerEntity = User.builder()
+                                .email("organizer@example.com")
+                                .role(Role.ORGANIZER)
+                                .build();
+                organizerEntity.setId(organizerId);
 
-        eventResponseDto = EventResponseDto.builder()
-                .id(eventId)
-                .userId(organizerId)
-                .name("Rock Concert")
-                .venueName("Zorlu PSM")
-                .status(EventStatus.DRAFT)
-                .build();
+                venueEntity = Venue.builder()
+                                .name("Zorlu PSM")
+                                .city("Istanbul")
+                                .address("Besiktas, Istanbul")
+                                .capacity(1000)
+                                .build();
+                venueEntity.setId(venueId);
 
-        createRequestDto = EventCreateRequestDto.builder()
-                .userId(organizerId)
-                .name("Rock Concert")
-                .date(LocalDateTime.now().plusDays(10))
-                .venueName("Zorlu PSM")
-                .venueAddress("Istanbul")
-                .status(EventStatus.DRAFT)
-                .build();
-    }
+                eventEntity = Event.builder()
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Rock Concert")
+                                .date(LocalDateTime.now().plusDays(10))
+                                .venueName("Zorlu PSM")
+                                .venueAddress("Besiktas, Istanbul")
+                                .status(EventStatus.DRAFT)
+                                .build();
+                eventEntity.setId(eventId);
+                eventEntity.setCreatedAt(LocalDateTime.now());
+                eventEntity.setUpdatedAt(LocalDateTime.now());
 
-    // ─── createEvent ─────────────────────────────────────────────────────────────
+                eventResponseDto = EventResponseDto.builder()
+                                .id(eventId)
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Rock Concert")
+                                .venueName("Zorlu PSM")
+                                .status(EventStatus.DRAFT)
+                                .build();
 
-    @Test
-    @DisplayName("createEvent: Geçerli organizatör ve gelecek tarihle etkinlik oluşturulur")
-    void createEvent_WhenValidOrganizerAndFutureDate_ShouldCreateAndReturnDto() {
-        // GIVEN
-        given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
-        given(eventMapper.toEntity(createRequestDto)).willReturn(eventEntity);
-        given(eventRepository.save(eventEntity)).willReturn(eventEntity);
-        given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+                createRequestDto = EventCreateRequestDto.builder()
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Rock Concert")
+                                .date(LocalDateTime.now().plusDays(10))
+                                .status(EventStatus.DRAFT)
+                                .build();
+        }
 
-        // WHEN
-        EventResponseDto result = eventService.createEvent(createRequestDto);
+        // ─── createEvent ─────────────────────────────────────────────────────────────
 
-        // THEN
-        assertThat(result).isNotNull();
-        assertThat(result.getName()).isEqualTo("Rock Concert");
-        assertThat(result.getStatus()).isEqualTo(EventStatus.DRAFT);
+        @Test
+        @DisplayName("createEvent: Geçerli organizatör, mekan ve gelecek tarihle etkinlik oluşturulur")
+        void createEvent_WhenValidOrganizerAndFutureDate_ShouldCreateAndReturnDto() {
+                // GIVEN
+                given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
+                given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+                given(eventMapper.toEntity(createRequestDto)).willReturn(eventEntity);
+                given(eventRepository.save(eventEntity)).willReturn(eventEntity);
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
 
-        verify(userRepository).findById(organizerId);
-        verify(eventRepository).save(eventEntity);
-    }
+                // WHEN
+                EventResponseDto result = eventService.createEvent(createRequestDto);
 
-    @Test
-    @DisplayName("createEvent: Geçmiş tarihli etkinlik oluşturulursa EVENT_DATE_IN_PAST fırlatılır")
-    void createEvent_WhenDateIsInPast_ShouldThrowBaseException() {
-        // GIVEN: Geçmiş tarih
-        EventCreateRequestDto pastDateRequest = EventCreateRequestDto.builder()
-                .userId(organizerId)
-                .name("Old Event")
-                .date(LocalDateTime.now().minusDays(1)) // Dün!
-                .venueName("Venue")
-                .venueAddress("Address")
-                .build();
+                // THEN
+                assertThat(result).isNotNull();
+                assertThat(result.getName()).isEqualTo("Rock Concert");
+                assertThat(result.getStatus()).isEqualTo(EventStatus.DRAFT);
 
-        // WHEN + THEN
-        assertThatThrownBy(() -> eventService.createEvent(pastDateRequest))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_DATE_IN_PAST));
+                verify(userRepository).findById(organizerId);
+                verify(venueRepository).findById(venueId);
+                verify(eventRepository).save(eventEntity);
+        }
 
-        // Organizatör sorgusu yapılmamış olmalı (erken return)
-        verify(userRepository, never()).findById(any());
-        verify(eventRepository, never()).save(any());
-    }
+        @Test
+        @DisplayName("createEvent: Mekan bulunamazsa VENUE_NOT_FOUND fırlatılır")
+        void createEvent_WhenVenueNotFound_ShouldThrowBaseException() {
+                // GIVEN
+                given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
+                given(venueRepository.findById(venueId)).willReturn(Optional.empty());
 
-    @Test
-    @DisplayName("createEvent: Organizatör sistemde yoksa USER_NOT_FOUND fırlatılır")
-    void createEvent_WhenOrganizerNotFound_ShouldThrowBaseException() {
-        // GIVEN
-        given(userRepository.findById(organizerId)).willReturn(Optional.empty());
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.createEvent(createRequestDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.VENUE_NOT_FOUND));
 
-        // WHEN + THEN
-        assertThatThrownBy(() -> eventService.createEvent(createRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.USER_NOT_FOUND));
+                verify(eventRepository, never()).save(any());
+        }
 
-        verify(eventRepository, never()).save(any());
-    }
+        @Test
+        @DisplayName("createEvent: Geçmiş tarihli etkinlik oluşturulursa EVENT_DATE_IN_PAST fırlatılır")
+        void createEvent_WhenDateIsInPast_ShouldThrowBaseException() {
+                // GIVEN: Geçmiş tarih
+                EventCreateRequestDto pastDateRequest = EventCreateRequestDto.builder()
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Old Event")
+                                .date(LocalDateTime.now().minusDays(1)) // Dün!
+                                .build();
 
-    // ─── getEventById ─────────────────────────────────────────────────────────────
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.createEvent(pastDateRequest))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_DATE_IN_PAST));
 
-    @Test
-    @DisplayName("getEventById: Mevcut ID ile etkinlik başarıyla getirilir")
-    void getEventById_WhenEventExists_ShouldReturnDto() {
-        // GIVEN
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-        given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+                verify(userRepository, never()).findById(any());
+                verify(eventRepository, never()).save(any());
+        }
 
-        // WHEN
-        EventResponseDto result = eventService.getEventById(eventId);
+        @Test
+        @DisplayName("createEvent: Organizatör sistemde yoksa USER_NOT_FOUND fırlatılır")
+        void createEvent_WhenOrganizerNotFound_ShouldThrowBaseException() {
+                // GIVEN
+                given(userRepository.findById(organizerId)).willReturn(Optional.empty());
 
-        // THEN
-        assertThat(result).isNotNull();
-        assertThat(result.getId()).isEqualTo(eventId);
-    }
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.createEvent(createRequestDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.USER_NOT_FOUND));
 
-    @Test
-    @DisplayName("getEventById: Olmayan ID ile EVENT_NOT_FOUND fırlatılır")
-    void getEventById_WhenEventNotFound_ShouldThrowBaseException() {
-        // GIVEN
-        given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+                verify(eventRepository, never()).save(any());
+        }
 
-        // WHEN + THEN
-        assertThatThrownBy(() -> eventService.getEventById(eventId))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_NOT_FOUND));
-    }
+        // ─── getEventById
+        // ─────────────────────────────────────────────────────────────
 
-    // ─── updateEventStatus ────────────────────────────────────────────────────────
+        @Test
+        @DisplayName("getEventById: Mevcut ID ile etkinlik başarıyla getirilir")
+        void getEventById_WhenEventExists_ShouldReturnDto() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
 
-    @Test
-    @DisplayName("updateEventStatus: DRAFT etkinlik PUBLISHED statüsüne başarıyla geçirilir")
-    void updateEventStatus_WhenEventIsNotCancelled_ShouldUpdateStatus() {
-        // GIVEN
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-        given(eventMapper.toResponseDto(any())).willReturn(
-                EventResponseDto.builder().id(eventId).status(EventStatus.PUBLISHED).build()
-        );
+                // WHEN
+                EventResponseDto result = eventService.getEventById(eventId);
 
-        // WHEN
-        EventResponseDto result = eventService.updateEventStatus(eventId, EventStatus.PUBLISHED);
+                // THEN
+                assertThat(result).isNotNull();
+                assertThat(result.getId()).isEqualTo(eventId);
+        }
 
-        // THEN
-        assertThat(result.getStatus()).isEqualTo(EventStatus.PUBLISHED);
-        // JPA Dirty Checking: event entity içinde setStatus çağrıldı mı?
-        assertThat(eventEntity.getStatus()).isEqualTo(EventStatus.PUBLISHED);
-    }
+        @Test
+        @DisplayName("getEventById: Olmayan ID ile EVENT_NOT_FOUND fırlatılır")
+        void getEventById_WhenEventNotFound_ShouldThrowBaseException() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.empty());
 
-    @Test
-    @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → EVENT_ALREADY_CANCELLED")
-    void updateEventStatus_WhenEventIsCancelled_ShouldThrowBaseException() {
-        // GIVEN: Etkinlik zaten iptal edilmiş
-        eventEntity.setStatus(EventStatus.CANCELLED);
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.getEventById(eventId))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_NOT_FOUND));
+        }
 
-        // WHEN + THEN
-        assertThatThrownBy(() -> eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_ALREADY_CANCELLED));
-    }
+        // ─── updateEventStatus
+        // ────────────────────────────────────────────────────────
 
-    // ─── getAllEvents ─────────────────────────────────────────────────────────────
+        @Test
+        @DisplayName("updateEventStatus: DRAFT etkinlik PUBLISHED statüsüne başarıyla geçirilir")
+        void updateEventStatus_WhenEventIsNotCancelled_ShouldUpdateStatus() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(eventMapper.toResponseDto(any())).willReturn(
+                                EventResponseDto.builder().id(eventId).status(EventStatus.PUBLISHED).build());
 
-    @Test
-    @DisplayName("getAllEvents: Tüm etkinlikler sayfalı listelenir")
-    void getAllEvents_ShouldReturnPagedDtos() {
-        // GIVEN
-        PageRequest pageable = PageRequest.of(0, 10);
-        Page<Event> page = new PageImpl<>(List.of(eventEntity), pageable, 1);
-        given(eventRepository.findAll(pageable)).willReturn(page);
-        given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+                // WHEN
+                EventResponseDto result = eventService.updateEventStatus(eventId, EventStatus.PUBLISHED);
 
-        // WHEN
-        Page<EventResponseDto> result = eventService.getAllEvents(pageable);
+                // THEN
+                assertThat(result.getStatus()).isEqualTo(EventStatus.PUBLISHED);
+                // JPA Dirty Checking: event entity içinde setStatus çağrıldı mı?
+                assertThat(eventEntity.getStatus()).isEqualTo(EventStatus.PUBLISHED);
+        }
 
-        // THEN
-        assertThat(result.getTotalElements()).isEqualTo(1);
-        assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
-    }
+        @Test
+        @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → EVENT_ALREADY_CANCELLED")
+        void updateEventStatus_WhenEventIsCancelled_ShouldThrowBaseException() {
+                // GIVEN: Etkinlik zaten iptal edilmiş
+                eventEntity.setStatus(EventStatus.CANCELLED);
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
 
-    // ─── searchEvents ─────────────────────────────────────────────────────────────
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_ALREADY_CANCELLED));
+        }
 
-    @Test
-    @DisplayName("searchEvents: Dinamik filtre ile repository.findAll(Specification, Pageable) çağrılır ve DTO haritalanır")
-    void searchEvents_ShouldDelegateToRepositoryAndReturnPagedDtos() {
-        // GIVEN
-        PageRequest pageable = PageRequest.of(0, 10);
-        EventFilterRequestDto filter = EventFilterRequestDto.builder()
-                .name("Rock")
-                .status(EventStatus.PUBLISHED)
-                .build();
-        Page<Event> page = new PageImpl<>(List.of(eventEntity), pageable, 1);
-        given(eventRepository.findAll(any(Specification.class), eq(pageable))).willReturn(page);
-        given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+        // ─── getAllEvents
+        // ─────────────────────────────────────────────────────────────
 
-        // WHEN
-        Page<EventResponseDto> result = eventService.searchEvents(filter, pageable);
+        @Test
+        @DisplayName("getAllEvents: Tüm etkinlikler sayfalı listelenir")
+        void getAllEvents_ShouldReturnPagedDtos() {
+                // GIVEN
+                PageRequest pageable = PageRequest.of(0, 10);
+                Page<Event> page = new PageImpl<>(List.of(eventEntity), pageable, 1);
+                given(eventRepository.findAll(pageable)).willReturn(page);
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
 
-        // THEN
-        assertThat(result.getTotalElements()).isEqualTo(1);
-        assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
-        verify(eventRepository).findAll(any(Specification.class), eq(pageable));
-    }
+                // WHEN
+                Page<EventResponseDto> result = eventService.getAllEvents(pageable);
 
-    // ─── deleteEvent ─────────────────────────────────────────────────────────────
+                // THEN
+                assertThat(result.getTotalElements()).isEqualTo(1);
+                assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
+        }
 
-    @Test
-    @DisplayName("deleteEvent: Mevcut ID ile etkinlik soft-delete edilir")
-    void deleteEvent_WhenEventExists_ShouldCallDelete() {
-        // GIVEN
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+        // ─── searchEvents
+        // ─────────────────────────────────────────────────────────────
 
-        // WHEN
-        eventService.deleteEvent(eventId);
+        @Test
+        @DisplayName("searchEvents: Dinamik filtre ile repository.findAll(Specification, Pageable) çağrılır ve DTO haritalanır")
+        void searchEvents_ShouldDelegateToRepositoryAndReturnPagedDtos() {
+                // GIVEN
+                PageRequest pageable = PageRequest.of(0, 10);
+                EventFilterRequestDto filter = EventFilterRequestDto.builder()
+                                .name("Rock")
+                                .status(EventStatus.PUBLISHED)
+                                .build();
+                Page<Event> page = new PageImpl<>(List.of(eventEntity), pageable, 1);
+                given(eventRepository.findAll(any(Specification.class), eq(pageable))).willReturn(page);
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
 
-        // THEN
-        verify(eventRepository).delete(eventEntity);
-    }
+                // WHEN
+                Page<EventResponseDto> result = eventService.searchEvents(filter, pageable);
 
-    @Test
-    @DisplayName("deleteEvent: Olmayan ID ile EVENT_NOT_FOUND fırlatılır")
-    void deleteEvent_WhenEventNotFound_ShouldThrowBaseException() {
-        // GIVEN
-        given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+                // THEN
+                assertThat(result.getTotalElements()).isEqualTo(1);
+                assertThat(result.getContent().get(0).getName()).isEqualTo("Rock Concert");
+                verify(eventRepository).findAll(any(Specification.class), eq(pageable));
+        }
 
-        // WHEN + THEN
-        assertThatThrownBy(() -> eventService.deleteEvent(eventId))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_NOT_FOUND));
+        // ─── deleteEvent ─────────────────────────────────────────────────────────────
 
-        verify(eventRepository, never()).delete(any(Event.class));
-    }
+        @Test
+        @DisplayName("deleteEvent: Mevcut ID ile etkinlik soft-delete edilir")
+        void deleteEvent_WhenEventExists_ShouldCallDelete() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+                // WHEN
+                eventService.deleteEvent(eventId);
+
+                // THEN
+                verify(eventRepository).delete(eventEntity);
+        }
+
+        @Test
+        @DisplayName("deleteEvent: Olmayan ID ile EVENT_NOT_FOUND fırlatılır")
+        void deleteEvent_WhenEventNotFound_ShouldThrowBaseException() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.deleteEvent(eventId))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_NOT_FOUND));
+
+                verify(eventRepository, never()).delete(any(Event.class));
+        }
 }

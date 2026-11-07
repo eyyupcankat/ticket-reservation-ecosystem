@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,9 +24,14 @@ import java.util.UUID;
 /**
  * Venue domain REST API uç noktaları.
  *
- * <p>SRP: Yalnızca HTTP katmanı sorumluluğu taşır.
- * İş mantığı {@code VenueService}'e delege edilir.
- * Dönüş değerleri {@code GlobalResponseHandler} ile otomatik zarflanır.
+ * <p><b>Mimari Prensipler & Güvenlik (RBAC & Ownership):</b>
+ * <ul>
+ *   <li><b>Halka Açık Uçlar:</b> Mekan sorgulama (GET) uçları ziyaretçiler ve alıcılar için halka açıktır (Public).</li>
+ *   <li><b>Mekan Oluşturma:</b> {@code POST /api/v1/venues} yalnızca {@code ORGANIZER} veya {@code ADMIN} rolleri tarafından çağrılabilir.</li>
+ *   <li><b>Mekan Silme:</b> {@code DELETE /api/v1/venues/{id}} yalnızca {@code ADMIN} veya mekanı oluşturan sahip
+ *       ({@code @securityService.isVenueOwner(#id)}) tarafından çalıştırılabilir.</li>
+ *   <li><b>REST Normalizasyonu:</b> {@code /by-city} anti-pattern'i kaldırılarak query parametreleri ({@code ?name=...&city=...}) yapısına geçilmiştir.</li>
+ * </ul>
  */
 @RestController
 @RequestMapping("/api/v1/venues")
@@ -35,20 +41,24 @@ public class VenueController {
     private final VenueService venueService;
 
     /**
-     * POST /api/v1/venues → Yeni mekan kaydı.
+     * POST /api/v1/venues → Yeni mekan kaydı oluşturur.
+     * Yalnızca ORGANIZER veya ADMIN rolüne sahip kullanıcılar mekan oluşturabilir.
      *
-     * <p>Validation: @NotBlank → name, city, address alanları boş olamaz.
-     * Aynı isimde mekan varsa servis katmanı DATA_INTEGRITY_VIOLATION fırlatır
-     * ve GlobalExceptionHandler 409 Conflict döner.
+     * @param requestDto mekan oluşturma verileri
+     * @return oluşturulan mekan DTO'su
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")
     public VenueResponseDto createVenue(@Valid @RequestBody VenueCreateRequestDto requestDto) {
         return venueService.createVenue(requestDto);
     }
 
     /**
-     * GET /api/v1/venues/{id} → ID ile mekan sorgulama.
+     * GET /api/v1/venues/{id} → ID ile mekan detayını getirir. Halka açıktır.
+     *
+     * @param id mekan UUID
+     * @return mekan DTO'su
      */
     @GetMapping("/{id}")
     public VenueResponseDto getVenueById(@PathVariable UUID id) {
@@ -56,28 +66,31 @@ public class VenueController {
     }
 
     /**
-     * GET /api/v1/venues?page=0&size=10 → Tüm mekanları sayfalı listele.
+     * GET /api/v1/venues?name=...&city=...&page=0&size=10 → Mekanları sayfalı listeler. Halka açıktır.
+     *
+     * @param name     aranacak mekan adı (opsiyonel)
+     * @param city     aranacak şehir (opsiyonel)
+     * @param pageable sayfalama parametreleri
+     * @return sayfalanmış mekan listesi
      */
     @GetMapping
-    public PageResponse<VenueResponseDto> getAllVenues(Pageable pageable) {
-        return PageResponse.of(venueService.getAllVenues(pageable));
+    public PageResponse<VenueResponseDto> getAllVenues(
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String city,
+            Pageable pageable) {
+        return PageResponse.of(venueService.getVenues(name, city, pageable));
     }
 
     /**
-     * GET /api/v1/venues/by-city?city=Istanbul → Şehre göre mekanları sayfalı listele.
-     */
-    @GetMapping("/by-city")
-    public PageResponse<VenueResponseDto> getVenuesByCity(@RequestParam String city, Pageable pageable) {
-        return PageResponse.of(venueService.getVenuesByCity(city, pageable));
-    }
-
-    /**
-     * DELETE /api/v1/venues/{id} → Mekanı soft-delete yap.
+     * DELETE /api/v1/venues/{id} → Mekanı mantıksal (soft-delete) olarak siler.
+     * Yalnızca ADMIN veya mekanı oluşturan organizatör silebilir.
+     *
+     * @param id silinecek mekan UUID
      */
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")
     public void deleteVenue(@PathVariable UUID id) {
         venueService.deleteVenue(id);
     }
 }
-

@@ -113,4 +113,25 @@ class VenueRepositoryTest {
                 .getSingleResult();
         assertThat(isDeleted).isTrue();
     }
+
+    @Test
+    @DisplayName("Should find venues by name containing and city ignore case")
+    void shouldFindByNameContainingAndCityIgnoreCase() {
+        // Arrange
+        String uniqueSuffix = UUID.randomUUID().toString().substring(0, 8);
+        Venue venue = Venue.builder()
+                .name("Harbiye Arena " + uniqueSuffix)
+                .city("Istanbul")
+                .address("Harbiye, Sisli")
+                .build();
+        entityManager.persistAndFlush(venue);
+        entityManager.clear();
+
+        // Act
+        Page<Venue> result = venueRepository.findByNameContainingIgnoreCaseAndCityIgnoreCase(
+                "arena", "istanbul", PageRequest.of(0, 10));
+
+        // Assert
+        assertThat(result.getContent()).anyMatch(v -> v.getName().contains(uniqueSuffix));
+    }
 }
