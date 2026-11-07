@@ -5,7 +5,7 @@ Bu aşamada:
 1. Spring Boot 4 / Spring Security mimarisinde **Stateless JWT (JSON Web Token)** tabanlı kimlik doğrulama altyapısı kurulacaktır (`JwtTokenProvider`, `JwtAuthenticationFilter`, `AuthEntryPointJwt`, `CustomAccessDeniedHandler`).
 2. Kullanıcı kayıt, giriş ve kimlik doğrulama akışları (`/api/v1/auth/register`, `/api/v1/auth/login`, `/api/v1/auth/me`) yazılacaktır. Parolalar BCrypt ile hash'lenecektir.
 3. Rol Bazlı Erişim Denetimi (**RBAC - Role-Based Access Control**) `@EnableMethodSecurity` ile kurgulanacak; `USER`, `ORGANIZER` ve `ADMIN` rolleri için endpoint erişim kısıtlamaları uygulanacaktır.
-4. Organizatör ve Etkinlik Doğrulama (**Verification Engine**) iş mantığı kurgulanacak; onaysız (`is_verified = false`) organizatörlerin etkinlik açması engellenecek ve Admin onay uçları yazılacaktır.
+4. Organizatör ve Etkinlik Doğrulama (**Verification Engine**) iş mantığı kurgulanacak; `is_verified` alanı alıcılar için **güven rozeti ve filtreleme parametresi** olarak konumlandırılacak, Admin onay uçları yazılacaktır.
 5. Dinamik **JPA Auditing** (`AuditorAwareImpl`), `SecurityContextHolder` ile entegre edilecek; veritabanındaki `created_by` ve `last_modified_by` alanlarına oturum açan kullanıcının e-postası otomatik olarak yazılacaktır.
 6. **CORS** ve kurumsal **Web Güvenlik Başlıkları** (CSP, HSTS, X-Content-Type-Options, Frame-Options) yapılandırılacaktır.
 7. Katı TDD ve Definition of Done kurallarına bağlı kalınarak tüm güvenlik filtreleri, JWT üretimi/doğrulaması, yetki denetimleri (`@WithMockUser` ile 401/403) ve servis mantıkları test edilecektir.
@@ -78,45 +78,86 @@ Bu aşamada:
 
 ---
 
-### Görev 3.3: Spring Security Konfigürasyonu ve Rol Bazlı Erişim Denetimi (RBAC)
+### Görev 3.3: Spring Security Konfigürasyonu, Rol ve Sahiplik Bazlı Erişim Denetimi (RBAC & Ownership) ve REST Normalizasyonu
 - [ ] 1. `common.security.config.SecurityConfig`:
-  - `@Configuration`, `@EnableWebSecurity`, `@EnableMethodSecurity(prePostEnabled = true)`
+  - `@Configuration`, `@EnableWebSecurity`, `@EnableMethodSecurity(prePostEnabled = true)`.
   - `SecurityFilterChain` bean tanımı:
     - `csrf(AbstractHttpConfigurer::disable)` (Stateless REST API).
     - `sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))`.
     - `exceptionHandling(ex -> ex.authenticationEntryPoint(authEntryPointJwt).accessDeniedHandler(accessDeniedHandler))`.
     - `addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)`.
   - HTTP Erişim Kuralları:
-    - **Public (İzin Verilen):**
-      - `/api/v1/auth/**`
-      - `GET /api/v1/events/**` (Arama ve listeleme)
-      - `GET /api/v1/venues/**` (Mekan ve krokiler)
+    - **Public (İzin Verilen / permitAll):**
+      - `/api/v1/auth/**` (register, login, refresh)
+      - `GET /api/v1/events/**` (Arama, listeleme, detay)
+      - `GET /api/v1/venues/**` (Mekan listeleme, mekan detay, krokiler)
+      - `GET /api/v1/seats/**` (Koltuk listeleme, müsait koltuk sayısı, koltuk detay)
       - `/swagger-ui/**`, `/v3/api-docs/**`, `/swagger-ui.html`
-    - **Korumalı (Yetki Gerektiren):**
-      - Diğer tüm endpoint'ler kimlik doğrulaması (`authenticated()`) gerektirir.
-- [ ] 2. `PasswordEncoder` Bean (`BCryptPasswordEncoder(12)`).
-- [ ] 3. `AuthenticationManager` Bean (`AuthenticationConfiguration.getAuthenticationManager()`).
-- [ ] 4. Controller Seviyesinde Metot Yetkilendirmeleri (`@PreAuthorize`):
-  - **USER / CUSTOMER:**
-    - `TicketController`: `POST /purchase`, `POST /refund`, `GET /my-tickets` -> `@PreAuthorize("hasAnyRole('USER', 'ADMIN')")`
-  - **ORGANIZER:**
-    - `EventController`: `POST /api/v1/events` -> `@PreAuthorize("hasRole('ORGANIZER') and @securityService.isVerifiedOrganizer()")`
-    - `SeatController`: `POST /api/v1/seats/bulk` -> `@PreAuthorize("hasRole('ORGANIZER')")`
-  - **ADMIN:**
-    - `UserController`: `GET /api/v1/users` (Tüm kullanıcıları listeleme), `DELETE /api/v1/users/{id}` -> `@PreAuthorize("hasRole('ADMIN')")`
-    - `VenueController`: `POST /api/v1/venues` (Mekan oluşturma) -> `@PreAuthorize("hasRole('ADMIN')")`
-- [ ] 5. **TDD / RBAC Güvenlik Testleri (`@WebMvcTest` + `@WithMockUser`):**
-  - Yetkisiz isteklerin 401 Unauthorized dönmesi testi.
-  - USER rolündeki kullanıcının Admin veya Organizer uçlarına erişmeye çalıştığında 403 Forbidden alması testi.
-  - ADMIN rolündeki kullanıcının yönetim uçlarına 200/201 ile başarıyla erişmesi testi.
+    - **Korumalı (Yetki Gerektiren / authenticated):**
+      - Diğer tüm endpoint'ler kimlik doğrulaması (`authenticated()`) gerektirir ve controller seviyesinde `@PreAuthorize` ile korunur.
+- [ ] 2. `PasswordEncoder` Bean (`BCryptPasswordEncoder(12)`) ve `AuthenticationManager` Bean (`AuthenticationConfiguration.getAuthenticationManager()`).
+- [ ] 3. `common.security.service.SecurityService` (SpEL Sahiplik ve Rol Servisi):
+  - `getAuthenticatedUser()`: `SecurityContextHolder`'dan aktif kullanıcıyı çeker; oturum yoksa `BaseException(MessageType.UNAUTHORIZED)` fırlatır (Fail-Secure).
+  - `isAccountOwner(UUID userId)`: Aktif kullanıcı verilen `userId`'nin sahibi veya ADMIN ise `true` döner.
+  - `isVenueOwner(UUID venueId)`: Aktif kullanıcı verilen mekanın oluşturanı (`createdBy == email`) veya ADMIN ise `true` döner.
+  - `isEventOrganizer(UUID eventId)`: Aktif kullanıcı verilen etkinliğin sahibi (`event.userId == currentUser.id`) veya ADMIN ise `true` döner.
+  - `isTicketOwner(UUID ticketId)`: Aktif kullanıcı verilen biletin sahibi (`ticket.userId == currentUser.id`) veya ADMIN ise `true` döner.
+- [ ] 4. Repository & Service Katmanı Destekleri:
+  - `TicketRepository`: `Page<Ticket> findByUserIdAndEventId(UUID userId, UUID eventId, Pageable pageable)` sorgusu.
+  - `SeatRepository`: `Page<Seat> findByEventIdAndStatus(UUID eventId, SeatStatus status, Pageable pageable)` sorgusu.
+  - `VenueRepository`: `Page<Venue> findByNameContainingIgnoreCaseAndCityIgnoreCase(String name, String city, Pageable pageable)` sorgusu.
+  - `TicketService` & `TicketServiceImpl`:
+    - `getTickets(UUID userId, UUID eventId, Pageable pageable)`: `userId` verilmişse `isAccountOwner`, `eventId` verilmişse `isEventOrganizer` denetimi yapılır. Parametresiz çağrıda Admin tüm biletleri, diğer kullanıcılar yalnızca kendi biletlerini görür.
+    - `getMyTickets(pageable)`: `getTickets(null, null, pageable)` metoduna delege eder.
+  - `SeatService` & `SeatServiceImpl`:
+    - `getSeats(UUID eventId, SeatStatus status, Pageable pageable)`: Etkinlik koltuklarını isteğe bağlı statü filtresiyle sayfalı getirir.
+- [ ] 5. Katı REST Normalizasyonu ve Controller Seviyesinde Metot Yetkilendirmeleri (`@PreAuthorize`):
+  - **Genel Kural:** `/by-...` ve `/my-...` URI anti-pattern'leri kaldırılacak; sorgu parametreleri (`?param=...`) kullanılacaktır.
+  - **User Domain (`UserController` - `/api/v1/users`):**
+    - `POST /api/v1/users` -> `@PreAuthorize("hasRole('ADMIN')")`
+    - `GET /api/v1/users` -> `@PreAuthorize("hasRole('ADMIN')")` (`@RequestParam(required = false) String email`, `Pageable pageable`)
+    - `GET /api/v1/users/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isAccountOwner(#id)")`
+    - `DELETE /api/v1/users/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isAccountOwner(#id)")`
+  - **Venue Domain (`VenueController` & `VenueSeatMapController`):**
+    - `POST /api/v1/venues` -> `@PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")`
+    - `GET /api/v1/venues` -> Halka açık (`?name=...&city=...&page=...`)
+    - `GET /api/v1/venues/{id}` -> Halka açık
+    - `DELETE /api/v1/venues/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")`
+    - `GET /api/v1/venues/{id}/seat-map` -> Halka açık
+    - `PUT /api/v1/venues/{id}/seat-map` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")`
+    - `DELETE /api/v1/venues/{id}/seat-map` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")`
+  - **Event Domain (`EventController` - `/api/v1/events`):**
+    - `POST /api/v1/events` -> `@PreAuthorize("hasAnyRole('ORGANIZER', 'ADMIN')")`
+    - `GET /api/v1/events` -> Halka açık (`?name=...&status=...&page=...`)
+    - `GET /api/v1/events/{id}` -> Halka açık
+    - `PATCH /api/v1/events/{id}/status` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")`
+    - `DELETE /api/v1/events/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")`
+  - **Seat Domain (`SeatController` - `/api/v1/seats`):**
+    - `POST /api/v1/seats/bulk` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#requestDto.eventId)")`
+    - `GET /api/v1/seats` -> Halka açık (`?eventId=...&status=...&page=...`)
+    - `GET /api/v1/seats/{id}` -> Halka açık
+    - `GET /api/v1/seats/available-count` -> Halka açık (`?eventId=...`)
+  - **Ticket Domain (`TicketController` - `/api/v1/tickets`):**
+    - `POST /api/v1/tickets` & `POST /api/v1/tickets/purchase` -> `@PreAuthorize("hasAnyRole('USER', 'ADMIN')")`
+    - `GET /api/v1/tickets` -> `@PreAuthorize("isAuthenticated()")` (`?userId=...&eventId=...&page=...`)
+    - `GET /api/v1/tickets/{id}` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")`
+    - `POST /api/v1/tickets/{id}/refund` -> `@PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")`
+- [ ] 6. **Spring Boot 4 / Spring 7 Test Standartları:**
+  - Mock bağımlılıklar için `@MockBean` yerine Spring 7 `@MockitoBean` (`org.springframework.test.context.bean.override.mockito.MockitoBean`) kullanılmalıdır.
+  - `WebMvcTest` için `org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest` import edilmelidir.
+- [ ] 7. **TDD / RBAC, Sahiplik ve REST Normalizasyon Testleri:**
+  - `SecurityServiceTest`: 8 birim testi (tüm sahiplik metotları, Admin üstünlüğü ve fail-secure istisnaları).
+  - Normalize edilen controller uçları için birim/slice testlerinin güncellenmesi (`UserControllerTest`, `VenueControllerTest`, `EventControllerTest`, `SeatControllerTest`, `TicketControllerTest`, `SeatServiceTest`, `TicketServiceTest`).
+  - `SecurityRbacTest`: 401 Unauthorized, 403 Forbidden (rol yetersizliği ve sahiplik ihlalleri), 200/201 Yetkili başarı senaryoları ve Public uç testleri.
 
 ---
 
 ### Görev 3.4: Organizatör ve Etkinlik Doğrulama İş Akışları (Verification Engine)
 - [ ] 1. İş Mantığı Kuralları:
-  - Organizatör kaydolduğunda varsayılan olarak `is_verified = false` durumundadır.
-  - Yalnızca `is_verified = true` olan organizatörler yeni etkinlik yayınlayabilir (`PUBLISHED`). Onaysız organizatörün oluşturduğu etkinlik `DRAFT` statüsünde kalır veya `ORGANIZER_NOT_VERIFIED` hatası fırlatılır.
-  - Etkinlikler Admin tarafından onaylanabilir (`is_verified = true`). Arama filtrelerinde onay rozeti (`isVerified`) ile önceliklendirilir.
+  - `is_verified` alanı bir engelleme mekanizması değil, **güven rozeti ve arama filtresidir**.
+  - Yeni kayıt olan organizatörler varsayılan olarak `is_verified = false` ile başlar; ancak etkinlik oluşturabilirler.
+  - Etkinlik arama filtrelerinde (`GET /api/v1/events?isVerified=true`) son kullanıcılar yalnızca onaylı organizatörlerin etkinliklerini listeleyebilir.
+  - Admin dilediği zaman organizatörü (`is_verified = true`) ve etkinliği (`is_verified = true`) onaylayabilir.
 - [ ] 2. Admin Yönetim Endpoint'leri:
   - `PATCH /api/v1/users/{id}/verify`: Admin'in organizatörü onaylaması (`@PreAuthorize("hasRole('ADMIN')")`).
   - `PATCH /api/v1/events/{id}/verify`: Admin'in etkinliği onaylaması (`@PreAuthorize("hasRole('ADMIN')")`).
