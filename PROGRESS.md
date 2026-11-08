@@ -209,9 +209,10 @@ com.eyyupcankat.ticketreservation
 * [x] **3.4 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
 * [ ] **3.5 JPA Auditing (`AuditorAware` & Email):** `AuditorAwareImpl` ile o anki giriş yapmış kullanıcının email adresinin `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılmasının test edilmesi.
 * [ ] **3.6 CORS ve Web Güvenlik Başlıkları:** `CorsConfigurationSource` ve Security Headers (`CSP`, `HSTS`, `Frame-Options`) ayarlarının yapılması.
+* [ ] **3.7 Kaynak Güncellemeleri, Sahiplik Güvencesi ve Hesap Yönetimi:** `PUT /api/v1/users/{id}`, `PATCH /api/v1/users/{id}/role`, `PATCH /api/v1/users/{id}/suspend`, `PUT /api/v1/events/{id}` ve `PUT /api/v1/venues/{id}` uçlarının SpEL sahiplik denetimleri (`isAccountOwner`, `isVenueOwner`, `isEventOrganizer`) ve RBAC kurallarıyla yazılması ve testleri.
 
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
-* [ ] **4.1 State Pattern (ve Durum Geçiş Testleri):** Koltuk durum geçişlerinin (`AVAILABLE`, `LOCKED`, `SOLD`) State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması.
+* [ ] **4.1 State Pattern ve Statü Geçiş Uçları (ve Durum Geçiş Testleri):** Koltuk (`AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`) ve Etkinlik (`DRAFT`, `PUBLISHED`, `CANCELLED`) durum geçişlerinin State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması; `PATCH /api/v1/events/{id}/status` ve `PATCH /api/v1/seats/{id}/status` saf REST statü uçlarının açılması.
 * [ ] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
 * [ ] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
 
@@ -221,17 +222,20 @@ com.eyyupcankat.ticketreservation
 * [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
 * [ ] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
 * [ ] **5.5 Kademeli Rate Limiting (Redis / Bucket4j):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin ve 429 Too Many Requests testlerinin yazılması.
+* [ ] **5.6 Redis Token Blacklist & Güvenli Çıkış (Logout Flow):** `POST /api/v1/auth/logout` ucu ile istemcinin token'ının kalan TTL süresi kadar Redis kara listeye alınması, Refresh Token'ın düşürülmesi ve `JwtAuthenticationFilter` üzerinde zombie token engelleme testleri.
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)
 * [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.
 * [ ] **6.2 Saga Orchestrator (ve Telafi/Rollback Testleri):** Koltuk kilitleme $\rightarrow$ Ödeme $\rightarrow$ Bilet akışının ve hata durumundaki kompanzasyon (Rollback) adımlarının test edilmesi.
 * [ ] **6.3 Transactional Outbox Pattern & Poller:** DB Transaction içinde `Ticket` ve `OutboxEvent` atomik kaydı; `@Scheduled` `OutboxPublisherService` ile mesajların Kafka'ya aktarım testi.
 * [ ] **6.4 Kafka DLQ & Error Handling:** `DefaultErrorHandler` ile 3 retry ve başarısız mesajların `ticket-purchased.DLT` konusuna yönlendirilme testleri.
-* [ ] **6.5 QR Kod ve PDF Bilet Üretim Motoru:** `QrCodeGeneratorService` (ZXing) ve `PdfTicketGeneratorService` (OpenPDF) ile asenkron bilet PDF üretimi ve testleri.
+* [ ] **6.5 QR Kod ve PDF Bilet Üretim Motoru & Turnike Giriş Kontrolü:** `QrCodeGeneratorService` (ZXing) ve `PdfTicketGeneratorService` (OpenPDF) ile asenkron bilet PDF üretimi; bilet indirme ucu (`GET /api/v1/tickets/{id}/pdf`) ve kapı kontrol ucu (`POST /api/v1/tickets/validate-qr` ile `TicketStatus.USED` geçişi) testleri.
 * [ ] **6.6 GraphQL Katmanı (ve Query Testleri):** Salon krokisi için Spring for GraphQL şeması (`schema.graphqls`) ve resolver uçlarının yazılıp test edilmesi.
+* [ ] **6.7 Asenkron E-posta Bildirimleri ve Şifre Yönetimi:** Kafka notification consumer üzerinden e-posta OTP gönderme; 2FA korumalı şifre değiştirme (`PATCH /api/v1/auth/change-password`) ve şifre sıfırlama (`POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`) akışları ve testleri.
 
 ### 🎯 AŞAMA 7: Testler, Yük Testi ve Gözlemlenebilirlik (Testing & Observability)
 * [ ] **7.1 Uçtan Uca Entegrasyon Testleri (Testcontainers):** Gerçek Docker konteynerleri (PostgreSQL, Redis, Kafka) üzerinde 10.000 eşzamanlı istek kilit ve sipariş testlerinin yazılması.
 * [ ] **7.2 k6 Concurrency Yük Testi (Load Benchmark):** `load-test/seat-lock-benchmark.js` scripti ile eşzamanlı 1.000 sanal kullanıcı (VU) yük testi ve Redisson kilidinin doğrulanması.
 * [ ] **7.3 Actuator & Prometheus Metrik Doğrulaması:** Performans metriklerinin ve sağlık uçlarının (`/actuator/health`, `/actuator/prometheus`) doğrulanması.
-* [ ] **7.4 (Opsiyonel / Bonus) Multi-Stage Dockerfile & GitHub Actions CI:** Multi-stage `Dockerfile` ve `.github/workflows/ci.yml` otomatik derleme ve test pipeline'ının kurulması.
+* [ ] **7.4 Analitik, Raporlama ve Gösterge Paneli (Analytics & Dashboard):** Tekil etkinlik analitiği (`GET /api/v1/events/{id}/analytics`), organizatörün tüm etkinliklerinin kümülatif analitiği (`GET /api/v1/analytics/organizer`) ve Admin platform geneli gösterge paneli (`GET /api/v1/analytics/dashboard`) uçlarının DB agregasyon sorguları ve testleriyle geliştirilmesi.
+* [ ] **7.5 (Opsiyonel / Bonus) Multi-Stage Dockerfile & GitHub Actions CI:** Multi-stage `Dockerfile` ve `.github/workflows/ci.yml` otomatik derleme ve test pipeline'ının kurulması.
