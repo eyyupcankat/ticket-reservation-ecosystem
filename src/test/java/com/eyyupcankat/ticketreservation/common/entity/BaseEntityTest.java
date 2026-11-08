@@ -24,8 +24,8 @@ class BaseEntityTest {
         assertThat(entity.getCreatedAt()).isNotNull();
         assertThat(entity.getUpdatedAt()).isNotNull();
         assertThat(entity.getIsDeleted()).isFalse();
-        assertThat(entity.getCreatedBy()).isEqualTo("SYSTEM");
-        assertThat(entity.getLastModifiedBy()).isEqualTo("SYSTEM");
+        assertThat(entity.getCreatedBy()).isEqualTo("system");
+        assertThat(entity.getLastModifiedBy()).isEqualTo("system");
     }
 
     @Test
@@ -54,6 +54,6 @@ class BaseEntityTest {
         entity.onUpdate();
 
         assertThat(entity.getUpdatedAt()).isAfterOrEqualTo(originalUpdatedAt);
-        assertThat(entity.getLastModifiedBy()).isEqualTo("SYSTEM");
+        assertThat(entity.getLastModifiedBy()).isEqualTo("system");
     }
 }

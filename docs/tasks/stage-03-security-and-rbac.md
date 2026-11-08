@@ -214,16 +214,20 @@ Bu aşamada:
 ---
 
 ### Görev 3.5: Dinamik JPA Auditing (`AuditorAware` & SecurityContext Entegrasyonu)
-- [ ] 1. `common.auditing.AuditorAwareImpl` sınıfının güncellenmesi:
+- [x] 1. `common.auditing.AuditorAwareImpl` sınıfının güncellenmesi:
   - `SecurityContextHolder.getContext().getAuthentication()` nesnesinin kontrol edilmesi.
   - Eğer `authentication != null && authentication.isAuthenticated() && !(authentication instanceof AnonymousAuthenticationToken)` ise kullanıcının e-posta adresinin döndürülmesi (`authentication.getName()`).
-  - Fallback / Unauthenticated senaryosu: Oturum yoksa (ör. DataInitializer, sistem görevleri) `"system"` döndürülmesi.
-- [ ] 2. JPA Auditing Doğrulaması:
+  - Anonim dış istekler (`AnonymousAuthenticationToken`) için sistem kimliğiyle karışmaması adına `"anonymous"` döndürülmesi.
+  - Güvenlik bağlamı boş olan sistem görevleri (DataInitializer, seeder, cron) için `"system"` döndürülmesi.
+  - Doğrulanmamış veya kullanıcı adı bozuk/boş oturumlar için Fail-Secure kuralı gereği sessizce fallback atanmayıp `BaseException` (`UNAUTHORIZED` / `INVALID_TOKEN`) fırlatılması.
+- [x] 2. JPA Auditing Doğrulaması:
   - Bir entity kaydedildiğinde (`User`, `Event`, `Ticket`), `created_by` ve `last_modified_by` sütunlarına giriş yapan kullanıcının e-postasının otomatik yazılması.
-- [ ] 3. **TDD / AuditorAwareImplTest:**
+  - Anonim isteklerde `"anonymous"`, dahili görevlerde `"system"` yazılması; varlık güncellendiğinde `created_by` korunarak `last_modified_by` güncellenmesi.
+- [x] 3. **TDD / AuditorAwareImplTest & JpaAuditingIntegrationTest:**
   - Mock SecurityContext altında oturum açmış kullanıcının e-posta adresinin dönmesi testi.
-  - Anonymous kullanıcı durumunda `"system"` dönmesi testi.
+  - Anonymous kullanıcı durumunda `"anonymous"` dönmesi testi.
   - Boş SecurityContext durumunda `"system"` dönmesi testi.
+  - Doğrulanmamış kimliklerde `BaseException(UNAUTHORIZED)` ve boş/bozuk kullanıcı adlarında `BaseException(INVALID_TOKEN)` fail-secure testleri.
 
 ---
 

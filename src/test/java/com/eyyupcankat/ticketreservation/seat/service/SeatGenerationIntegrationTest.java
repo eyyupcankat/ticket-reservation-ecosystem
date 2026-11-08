@@ -113,7 +113,7 @@ class SeatGenerationIntegrationTest {
         assertThat(firstSeat.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
         assertThat(firstSeat.getVersion()).isEqualTo(0L);
         assertThat(firstSeat.getIsDeleted()).isFalse();
-        assertThat(firstSeat.getCreatedBy()).isEqualTo("SYSTEM");
+        assertThat(firstSeat.getCreatedBy()).isEqualTo("system");
 
         // 5. Veri Bütünlüğü Doğrulaması: Son Koltuk (OLYMPIC-50000)
         Optional<Seat> lastSeatOpt = seatRepository.findByEventIdAndSeatCode(event.getId(), "OLYMPIC-50000");
@@ -181,7 +181,7 @@ class SeatGenerationIntegrationTest {
         // VIP-A-1 kontrolü
         Seat vipA1 = seatRepository.findByEventIdAndSeatCode(event.getId(), "VIP-A-1").orElseThrow();
         assertThat(vipA1.getPrice()).isEqualByComparingTo(BigDecimal.valueOf(750.00));
-        assertThat(vipA1.getCreatedBy()).isEqualTo("SYSTEM");
+        assertThat(vipA1.getCreatedBy()).isEqualTo("system");
 
         // VIP-B-2 kontrolü
         Seat vipB2 = seatRepository.findByEventIdAndSeatCode(event.getId(), "VIP-B-2").orElseThrow();

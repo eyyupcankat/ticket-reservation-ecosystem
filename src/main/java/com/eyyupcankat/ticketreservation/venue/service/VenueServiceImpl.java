@@ -177,6 +177,7 @@ public class VenueServiceImpl implements VenueService {
                 .map(User::getEmail)
                 .collect(Collectors.toSet());
         globalCreators.add("SYSTEM");
+        globalCreators.add("system");
         return globalCreators;
     }
 }
