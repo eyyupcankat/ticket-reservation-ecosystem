@@ -148,5 +148,34 @@ public class EventServiceImpl implements EventService {
         eventRepository.delete(event);
         log.info("Event soft-deleted with id=[{}]", id);
     }
+
+    /**
+     * Etkinliği onaylar (is_verified = true).
+     *
+     * <p><b>Mimarideki Rolü ve Neden Var?</b>
+     * Organizatörler etkinlik oluşturduklarında etkinlik varsayılan olarak doğrulanmamış (is_verified=false)
+     * statüde açılır. Son kullanıcılar etkinlik ararken (GET /events?isVerified=true) yalnızca onaylı
+     * etkinlikleri süzerek güvenli alışveriş yapabilirler.
+     * Admin bu metot aracılığıyla etkinliğin içeriğini ve kurallarını onaylar.
+     *
+     * <p><b>İş Akışı ve Hata Yönetimi:</b>
+     * 1. ID ile etkinlik sorgulanır; bulunamazsa {@link MessageType#EVENT_NOT_FOUND} fırlatılır.
+     * 2. Etkinliğin {@code isVerified} alanı {@code true} yapılır.
+     * 3. Veritabanına kaydedilir ve {@code EventResponseDto} olarak dönülür.
+     *
+     * @param id onaylanacak etkinliğin UUID değeri
+     * @return güncellenmiş ve onaylanmış etkinlik DTO'su
+     */
+    @Override
+    @Transactional
+    public EventResponseDto verifyEvent(UUID id) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
+
+        event.setVerified(true);
+        Event saved = eventRepository.save(event);
+        log.info("Event verified successfully with id=[{}] name=[{}]", id, saved.getName());
+        return eventMapper.toResponseDto(saved);
+    }
 }
 

@@ -35,6 +35,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -232,6 +233,38 @@ class UserControllerTest {
                 .when(userService).deleteUser(userId);
 
         mockMvc.perform(delete("/api/v1/users/{id}", userId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    // ─── PATCH /api/v1/users/{id}/verify ─────────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH /users/{id}/verify: Kullanıcı başarıyla onaylanır ve 200 döner")
+    void verifyUser_WhenExists_ShouldReturn200() throws Exception {
+        UserResponseDto verifiedDto = UserResponseDto.builder()
+                .id(userId)
+                .email("test@example.com")
+                .role(Role.ORGANIZER)
+                .isVerified(true)
+                .build();
+
+        given(userService.verifyUser(userId)).willReturn(verifiedDto);
+
+        mockMvc.perform(patch("/api/v1/users/{id}/verify", userId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.id", is(userId.toString())))
+                .andExpect(jsonPath("$.payload.isVerified", is(true)));
+    }
+
+    @Test
+    @DisplayName("PATCH /users/{id}/verify: Olmayan kullanıcı ile 404 döner")
+    void verifyUser_WhenNotFound_ShouldReturn404() throws Exception {
+        given(userService.verifyUser(userId))
+                .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
+
+        mockMvc.perform(patch("/api/v1/users/{id}/verify", userId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode", is("2000")));
     }

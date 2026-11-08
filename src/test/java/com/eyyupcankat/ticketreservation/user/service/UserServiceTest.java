@@ -253,5 +253,58 @@ class UserServiceTest {
         // delete() çağrılmamalı
         verify(userRepository, never()).delete(any());
     }
+
+    // ─── verifyUser ───────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("verifyUser: Mevcut kullanıcı başarıyla onaylanır ve isVerified=true döner")
+    void verifyUser_WhenUserExists_ShouldSetVerifiedTrueAndReturnDto() {
+        // GIVEN
+        userEntity.setVerified(false);
+        User verifiedUser = User.builder()
+                .email(userEntity.getEmail())
+                .password(userEntity.getPassword())
+                .role(userEntity.getRole())
+                .isVerified(true)
+                .build();
+        verifiedUser.setId(userId);
+
+        UserResponseDto verifiedResponseDto = UserResponseDto.builder()
+                .id(userId)
+                .email(userEntity.getEmail())
+                .role(userEntity.getRole())
+                .isVerified(true)
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(userRepository.save(userEntity)).willReturn(verifiedUser);
+        given(userMapper.toResponseDto(verifiedUser)).willReturn(verifiedResponseDto);
+
+        // WHEN
+        UserResponseDto result = userService.verifyUser(userId);
+
+        // THEN
+        assertThat(result).isNotNull();
+        assertThat(result.isVerified()).isTrue();
+        assertThat(userEntity.isVerified()).isTrue();
+
+        verify(userRepository).findById(userId);
+        verify(userRepository).save(userEntity);
+    }
+
+    @Test
+    @DisplayName("verifyUser: Olmayan ID ile USER_NOT_FOUND fırlatılır")
+    void verifyUser_WhenUserNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> userService.verifyUser(userId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.USER_NOT_FOUND));
+
+        verify(userRepository, never()).save(any());
+    }
 }
 

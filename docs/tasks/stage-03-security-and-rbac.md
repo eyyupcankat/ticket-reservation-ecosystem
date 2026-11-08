@@ -194,20 +194,20 @@ Bu aşamada:
 ---
 
 ### Görev 3.4: Organizatör ve Etkinlik Doğrulama İş Akışları (Verification Engine)
-- [ ] 1. İş Mantığı Kuralları:
+- [x] 1. İş Mantığı Kuralları:
   - `is_verified` alanı bir engelleme mekanizması değil, **güven rozeti ve arama filtresidir**.
   - Yeni kayıt olan organizatörler varsayılan olarak `is_verified = false` ile başlar; ancak etkinlik oluşturabilirler.
   - Etkinlik arama filtrelerinde (`GET /api/v1/events?isVerified=true`) son kullanıcılar yalnızca onaylı organizatörlerin etkinliklerini listeleyebilir.
   - Admin dilediği zaman organizatörü (`is_verified = true`) ve etkinliği (`is_verified = true`) onaylayabilir.
-- [ ] 2. Admin Yönetim Endpoint'leri:
+- [x] 2. Admin Yönetim Endpoint'leri:
   - `PATCH /api/v1/users/{id}/verify`: Admin'in organizatörü onaylaması (`@PreAuthorize("hasRole('ADMIN')")`).
   - `PATCH /api/v1/events/{id}/verify`: Admin'in etkinliği onaylaması (`@PreAuthorize("hasRole('ADMIN')")`).
-- [ ] 3. `MessageType` Güncellemeleri:
+- [x] 3. `MessageType` Güncellemeleri:
   - `ORGANIZER_NOT_VERIFIED(2004, "Organizer account is not verified by admin yet.")`
   - `ACCESS_DENIED(1005, "You do not have permission to access this resource.")`
   - `UNAUTHORIZED(1006, "Full authentication is required to access this resource.")`
   - `INVALID_CREDENTIALS(2005, "Invalid email or password.")`
-- [ ] 4. **TDD / Verification Testleri:**
+- [x] 4. **TDD / Verification Testleri:**
   - Onaysız organizatörün etkinlik oluşturma denemesi iş kuralı testi.
   - Admin'in organizatör ve etkinlik onaylama servis ve controller testleri.
 

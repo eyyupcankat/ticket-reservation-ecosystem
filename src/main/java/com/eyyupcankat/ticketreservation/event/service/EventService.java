@@ -70,5 +70,14 @@ public interface EventService {
      * @param id silinecek etkinliğin UUID'si
      */
     void deleteEvent(UUID id);
+
+    /**
+     * Etkinliği sistem yöneticisi olarak onaylar (is_verified = true).
+     * İş Kuralı: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır.
+     *
+     * @param id onaylanacak etkinliğin UUID'si
+     * @return güncellenmiş etkinlik yanıt DTO'su
+     */
+    EventResponseDto verifyEvent(UUID id);
 }
 

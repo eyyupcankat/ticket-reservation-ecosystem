@@ -239,6 +239,22 @@ class SecurityRbacTest {
                                 .andExpect(jsonPath("$.errorCode", is("1006")));
         }
 
+        @Test
+        @DisplayName("401 Unauthorized: Giriş yapmadan PATCH /api/v1/users/{id}/verify çağrılırsa 401 döner")
+        void unauthenticated_VerifyUser_ShouldReturn401() throws Exception {
+                mockMvc.perform(patch("/api/v1/users/{id}/verify", UUID.randomUUID()))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @DisplayName("401 Unauthorized: Giriş yapmadan PATCH /api/v1/events/{id}/verify çağrılırsa 401 döner")
+        void unauthenticated_VerifyEvent_ShouldReturn401() throws Exception {
+                mockMvc.perform(patch("/api/v1/events/{id}/verify", UUID.randomUUID()))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
         // ─── 3. 403 Forbidden: Yetersiz Rol (Role-Based RBAC) ───────────────────────
 
         @Test
@@ -253,6 +269,42 @@ class SecurityRbacTest {
                 mockMvc.perform(post("/api/v1/users")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü PATCH /api/v1/users/{id}/verify (Admin ucu) çağırdığında 403 döner")
+        void userRole_VerifyUser_ShouldReturn403() throws Exception {
+                mockMvc.perform(patch("/api/v1/users/{id}/verify", UUID.randomUUID()))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER rolü PATCH /api/v1/users/{id}/verify (Admin ucu) çağırdığında 403 döner")
+        void organizerRole_VerifyUser_ShouldReturn403() throws Exception {
+                mockMvc.perform(patch("/api/v1/users/{id}/verify", UUID.randomUUID()))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü PATCH /api/v1/events/{id}/verify (Admin ucu) çağırdığında 403 döner")
+        void userRole_VerifyEvent_ShouldReturn403() throws Exception {
+                mockMvc.perform(patch("/api/v1/events/{id}/verify", UUID.randomUUID()))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER rolü PATCH /api/v1/events/{id}/verify (Admin ucu) çağırdığında 403 döner")
+        void organizerRole_VerifyEvent_ShouldReturn403() throws Exception {
+                mockMvc.perform(patch("/api/v1/events/{id}/verify", UUID.randomUUID()))
                                 .andExpect(status().isForbidden())
                                 .andExpect(jsonPath("$.errorCode", is("1005")));
         }
@@ -521,5 +573,43 @@ class SecurityRbacTest {
                 mockMvc.perform(get("/api/v1/tickets/{id}", ticketId))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.payload.id", is(ticketId.toString())));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN PATCH /api/v1/users/{id}/verify ile organizatörü onaylayabilir")
+        void adminRole_VerifyUser_ShouldReturn200() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(userId)
+                                .email("organizer@example.com")
+                                .role(Role.ORGANIZER)
+                                .isVerified(true)
+                                .build();
+
+                given(userService.verifyUser(userId)).willReturn(responseDto);
+
+                mockMvc.perform(patch("/api/v1/users/{id}/verify", userId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.isVerified", is(true)));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN PATCH /api/v1/events/{id}/verify ile etkinliği onaylayabilir")
+        void adminRole_VerifyEvent_ShouldReturn200() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventResponseDto responseDto = EventResponseDto.builder()
+                                .id(eventId)
+                                .name("Rock Festival")
+                                .status(EventStatus.PUBLISHED)
+                                .isVerified(true)
+                                .build();
+
+                given(eventService.verifyEvent(eventId)).willReturn(responseDto);
+
+                mockMvc.perform(patch("/api/v1/events/{id}/verify", eventId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.isVerified", is(true)));
         }
 }

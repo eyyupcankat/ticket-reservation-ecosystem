@@ -116,5 +116,33 @@ public class UserServiceImpl implements UserService {
         userRepository.delete(user);
         log.info("User soft-deleted with id=[{}]", id);
     }
+
+    /**
+     * Kullanıcı hesabını doğrular (is_verified = true).
+     *
+     * <p><b>Mimarideki Rolü ve Neden Var?</b>
+     * Organizatörler platforma kaydolduklarında varsayılan olarak doğrulanmamış (is_verified=false) başlarlar.
+     * Bu durum onların etkinlik oluşturmasını engellemez (güven rozeti & filtreleme mantığı).
+     * Sistem yöneticisi (ADMIN) inceleme sonucunda bu metot üzerinden organizatörün hesabına resmi onay rozeti verir.
+     *
+     * <p><b>İş Akışı ve Hata Yönetimi:</b>
+     * 1. ID ile kullanıcı sorgulanır; bulunamazsa {@link MessageType#USER_NOT_FOUND} fırlatılır.
+     * 2. Kullanıcının {@code isVerified} alanı {@code true} yapılır.
+     * 3. Veritabanına kaydedilir ve {@code UserResponseDto} olarak dönülür.
+     *
+     * @param id onaylanacak kullanıcının UUID değeri
+     * @return güncellenmiş ve onaylanmış kullanıcı DTO'su
+     */
+    @Override
+    @Transactional
+    public UserResponseDto verifyUser(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.USER_NOT_FOUND, "id", id.toString()));
+
+        user.setVerified(true);
+        User savedUser = userRepository.save(user);
+        log.info("User verified successfully with id=[{}] email=[{}] role=[{}]", id, savedUser.getEmail(), savedUser.getRole());
+        return userMapper.toResponseDto(savedUser);
+    }
 }
 

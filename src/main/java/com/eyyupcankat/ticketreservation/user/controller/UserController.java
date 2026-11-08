@@ -13,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -104,5 +105,22 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN') or @securityService.isAccountOwner(#id)")
     public void deleteUser(@PathVariable UUID id) {
         userService.deleteUser(id);
+    }
+
+    /**
+     * PATCH /api/v1/users/{id}/verify → Kullanıcı/organizatör hesabını doğrular (is_verified = true).
+     * Yalnızca sistem yöneticileri (ADMIN) erişebilir.
+     *
+     * <p><b>Güvenlik & Rol:</b>
+     * - {@code @PreAuthorize("hasRole('ADMIN')")}: Normal kullanıcılar veya organizatörlerin
+     *   kendi hesaplarını veya başkalarını onaylaması engellenir (403 Forbidden).
+     *
+     * @param id doğrulanacak kullanıcı UUID
+     * @return doğrulanmış kullanıcı yanıt DTO'su
+     */
+    @PatchMapping("/{id}/verify")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserResponseDto verifyUser(@PathVariable UUID id) {
+        return userService.verifyUser(id);
     }
 }

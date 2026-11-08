@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.event.dto;
 
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -28,7 +29,10 @@ public class EventResponseDto {
     private String name;
     private LocalDateTime date;
     private String eventDetails;
+
+    @JsonProperty("isVerified")
     private boolean isVerified;
+
     private EventStatus status;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

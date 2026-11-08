@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.user.dto;
 
 import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -24,7 +25,10 @@ public class UserResponseDto {
     private UUID id;
     private String email;
     private Role role;
+
+    @JsonProperty("isVerified")
     private boolean isVerified;
+
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

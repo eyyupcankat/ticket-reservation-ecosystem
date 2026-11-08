@@ -287,5 +287,36 @@ class EventControllerTest {
         mockMvc.perform(delete("/api/v1/events/{id}", eventId))
                 .andExpect(status().isNotFound());
     }
+
+    // ─── PATCH /api/v1/events/{id}/verify ────────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH /events/{id}/verify: Etkinlik başarıyla onaylanır ve 200 döner")
+    void verifyEvent_WhenExists_ShouldReturn200() throws Exception {
+        EventResponseDto verifiedDto = EventResponseDto.builder()
+                .id(eventId)
+                .name("Rock Concert")
+                .isVerified(true)
+                .build();
+
+        given(eventService.verifyEvent(eventId)).willReturn(verifiedDto);
+
+        mockMvc.perform(patch("/api/v1/events/{id}/verify", eventId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.id", is(eventId.toString())))
+                .andExpect(jsonPath("$.payload.isVerified", is(true)));
+    }
+
+    @Test
+    @DisplayName("PATCH /events/{id}/verify: Olmayan etkinlik ile 404 döner")
+    void verifyEvent_WhenNotFound_ShouldReturn404() throws Exception {
+        given(eventService.verifyEvent(eventId))
+                .willThrow(new BaseException(MessageType.EVENT_NOT_FOUND, "id", eventId.toString()));
+
+        mockMvc.perform(patch("/api/v1/events/{id}/verify", eventId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("3000")));
+    }
 }
 

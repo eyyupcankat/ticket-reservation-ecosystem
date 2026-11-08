@@ -58,5 +58,14 @@ public interface UserService {
      * @param id silinecek kullanıcının UUID'si
      */
     void deleteUser(UUID id);
+
+    /**
+     * Kullanıcı hesabını (özellikle organizatör) sistem yöneticisi olarak onaylar (is_verified = true).
+     * İş Kuralı: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır.
+     *
+     * @param id onaylanacak kullanıcının UUID'si
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    UserResponseDto verifyUser(UUID id);
 }
 

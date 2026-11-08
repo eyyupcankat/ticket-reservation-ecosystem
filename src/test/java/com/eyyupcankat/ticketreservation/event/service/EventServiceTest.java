@@ -343,4 +343,88 @@ class EventServiceTest {
 
                 verify(eventRepository, never()).delete(any(Event.class));
         }
+
+        // ─── verifyEvent ─────────────────────────────────────────────────────────────
+
+        @Test
+        @DisplayName("verifyEvent: Mevcut etkinlik başarıyla onaylanır ve isVerified=true döner")
+        void verifyEvent_WhenEventExists_ShouldSetVerifiedTrueAndReturnDto() {
+                // GIVEN
+                eventEntity.setVerified(false);
+                Event verifiedEvent = Event.builder()
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Rock Concert")
+                                .date(eventEntity.getDate())
+                                .venueName("Zorlu PSM")
+                                .venueAddress("Besiktas, Istanbul")
+                                .status(EventStatus.DRAFT)
+                                .isVerified(true)
+                                .build();
+                verifiedEvent.setId(eventId);
+
+                EventResponseDto verifiedResponse = EventResponseDto.builder()
+                                .id(eventId)
+                                .userId(organizerId)
+                                .venueId(venueId)
+                                .name("Rock Concert")
+                                .venueName("Zorlu PSM")
+                                .status(EventStatus.DRAFT)
+                                .isVerified(true)
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(eventRepository.save(eventEntity)).willReturn(verifiedEvent);
+                given(eventMapper.toResponseDto(verifiedEvent)).willReturn(verifiedResponse);
+
+                // WHEN
+                EventResponseDto result = eventService.verifyEvent(eventId);
+
+                // THEN
+                assertThat(result).isNotNull();
+                assertThat(result.isVerified()).isTrue();
+                assertThat(eventEntity.isVerified()).isTrue();
+
+                verify(eventRepository).findById(eventId);
+                verify(eventRepository).save(eventEntity);
+        }
+
+        @Test
+        @DisplayName("verifyEvent: Olmayan ID ile EVENT_NOT_FOUND fırlatılır")
+        void verifyEvent_WhenEventNotFound_ShouldThrowBaseException() {
+                // GIVEN
+                given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+
+                // WHEN + THEN
+                assertThatThrownBy(() -> eventService.verifyEvent(eventId))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_NOT_FOUND));
+
+                verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("createEvent: Onaysız organizatör de etkinlik oluşturabilir (isVerified=false olarak açılır)")
+        void createEvent_WhenOrganizerIsNotVerified_ShouldCreateEventWithVerifiedFalse() {
+                // GIVEN: Organizatörün hesabı henüz onaylanmamış
+                organizerEntity.setVerified(false);
+
+                given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
+                given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+                given(eventMapper.toEntity(createRequestDto)).willReturn(eventEntity);
+                given(eventRepository.save(eventEntity)).willReturn(eventEntity);
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
+
+                // WHEN
+                EventResponseDto result = eventService.createEvent(createRequestDto);
+
+                // THEN: Etkinlik başarıyla oluşturulur ve isVerified varsayılan false kalır
+                assertThat(result).isNotNull();
+                assertThat(result.isVerified()).isFalse();
+
+                verify(userRepository).findById(organizerId);
+                verify(venueRepository).findById(venueId);
+                verify(eventRepository).save(eventEntity);
+        }
 }

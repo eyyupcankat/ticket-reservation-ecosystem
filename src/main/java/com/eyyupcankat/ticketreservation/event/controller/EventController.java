@@ -112,4 +112,21 @@ public class EventController {
     public void deleteEvent(@PathVariable UUID id) {
         eventService.deleteEvent(id);
     }
+
+    /**
+     * PATCH /api/v1/events/{id}/verify → Etkinliği onaylar (is_verified = true).
+     * Yalnızca sistem yöneticileri (ADMIN) erişebilir.
+     *
+     * <p><b>Güvenlik & Rol:</b>
+     * - {@code @PreAuthorize("hasRole('ADMIN')")}: Etkinliğin sahibi organizatör dahi
+     *   kendi etkinliğini onaylayamaz; resmi doğrulama yalnızca Admin tekelindedir.
+     *
+     * @param id doğrulanacak etkinlik UUID
+     * @return doğrulanmış etkinlik yanıt DTO'su
+     */
+    @PatchMapping("/{id}/verify")
+    @PreAuthorize("hasRole('ADMIN')")
+    public EventResponseDto verifyEvent(@PathVariable UUID id) {
+        return eventService.verifyEvent(id);
+    }
 }
