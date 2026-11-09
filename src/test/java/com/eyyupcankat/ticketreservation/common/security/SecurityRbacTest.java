@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.common.security;
 import com.eyyupcankat.ticketreservation.common.config.JacksonConfig;
 import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.common.security.config.CorsProperties;
 import com.eyyupcankat.ticketreservation.common.security.config.SecurityConfig;
 import com.eyyupcankat.ticketreservation.common.security.handler.AuthEntryPointJwt;
 import com.eyyupcankat.ticketreservation.common.security.handler.CustomAccessDeniedHandler;
@@ -99,6 +100,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({
                 SecurityConfig.class,
+                CorsProperties.class,
                 AuthEntryPointJwt.class,
                 CustomAccessDeniedHandler.class,
                 JwtAuthenticationFilter.class,

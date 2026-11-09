@@ -26,4 +26,9 @@ jwt:
   expiration-ms: 900000
   refresh-expiration-ms: 86400000
 
+app:
+  cors:
+    allowed-origins: http://localhost:3000,http://localhost:5173
+
+
 

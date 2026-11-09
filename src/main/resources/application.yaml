@@ -41,3 +41,8 @@ jwt:
   expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 dakika (900.000 ms)
   refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:86400000} # 24 saat (86.400.000 ms)
 
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+
+
