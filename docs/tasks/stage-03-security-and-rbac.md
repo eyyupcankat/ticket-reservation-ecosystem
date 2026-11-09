@@ -232,19 +232,29 @@ Bu aşamada:
 ---
 
 ### Görev 3.6: CORS ve Web Güvenlik Başlıkları (CORS & Security Headers)
-- [ ] 1. `CorsConfigurationSource` Bean Yapılandırması:
-  - `allowedOrigins`: `http://localhost:3000`, `http://localhost:5173` (Next.js, Vite/React client'lar).
+- [ ] 1. Yapılandırılabilir `CorsConfigurationSource` Bean'i ve Ortam Değişkeni Entegrasyonu:
+  - `application.yaml` ve `.env.example` içerisine `CORS_ALLOWED_ORIGINS` (`cors.allowed-origins`) eklenmesi.
+  - `allowedOrigins`: Yapılandırmadan gelen dinamik liste (varsayılan: `http://localhost:3000`, `http://localhost:5173`).
   - `allowedMethods`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`.
   - `allowedHeaders`: `Authorization`, `Content-Type`, `X-Requested-With`, `Accept`, `Origin`, `Idempotency-Key`.
+  - `exposedHeaders`: `Content-Disposition` (Aşama 6.5 PDF indirme için zorunlu), `Authorization`, `Idempotency-Key`.
   - `allowCredentials`: `true`.
-  - `maxAge`: `3600L` (Pre-flight cache).
-- [ ] 2. HTTP Güvenlik Başlıkları (Security Headers):
+  - `maxAge`: `3600L` (1 saatlik pre-flight önbellek).
+- [ ] 2. `SecurityConfig` Entegrasyonu ve Pre-flight (`OPTIONS`) Önceliği:
+  - `http.cors(cors -> cors.configurationSource(corsConfigurationSource()))` yapılandırmasının filtre zincirine bağlanması.
+  - Pre-flight (`OPTIONS`) isteklerinin `JwtAuthenticationFilter` öncesinde `CorsFilter` tarafından karşılanarak 401/403 almasının engellenmesi.
+- [ ] 3. HTTP Güvenlik Başlıkları (Security Headers) ve Swagger Uyumluluğu:
   - `X-Content-Type-Options: nosniff` (MIME sniffing engelleme).
   - `X-Frame-Options: DENY` (Clickjacking saldırılarını engelleme).
   - `Strict-Transport-Security` (HSTS - Prodüksiyonda HTTPS zorunluluğu).
-  - `Content-Security-Policy` (CSP).
-- [ ] 3. **TDD / SecurityHeadersTest (`@WebMvcTest`):**
-  - Controller yanıtlarındaki HTTP güvenlik başlıklarının ve CORS pre-flight (`OPTIONS`) yanıtlarının doğrulanması.
+  - `Referrer-Policy: strict-origin-when-cross-origin` (Hassas URL sızıntılarını engelleme).
+  - `Permissions-Policy: geolocation=(), camera=(), microphone=()` (Gereksiz tarayıcı donanım kısıtlaması).
+  - `Content-Security-Policy` (CSP - Swagger UI ve OpenAPI dokümantasyonunu kırmayacak biçimde `'self'`, `'unsafe-inline'` direktifleri ile).
+- [ ] 4. **TDD / SecurityHeadersTest (`@WebMvcTest`):**
+  - İzinli origin (`http://localhost:3000`) ve izinsiz origin (`http://malicious-site.com`) ile CORS pre-flight (`OPTIONS`) testleri.
+  - `Access-Control-Expose-Headers` ve `Max-Age` doğrulamaları.
+  - Tüm HTTP güvenlik başlıklarının yanıt üzerinde doğrulanması.
+  - Swagger UI uçlarının güvenlik başlıkları altında erişilebilirliğinin teyidi.
 
 ---
 
