@@ -56,19 +56,19 @@ Bu aşamada:
 ---
 
 ### Görev 4.2: Strategy Pattern ile Dinamik Fiyatlandırma Motoru (Pricing Engine)
-- [ ] 1. **Fiyatlandırma Strateji Arayüzü:**
+- [x] 1. **Fiyatlandırma Strateji Arayüzü:**
   - `pricing.strategy.PricingStrategy`:
     - `calculatePrice(PricingContext context): BigDecimal`
     - `getStrategyType(): PricingStrategyType` (Enum: `STANDARD`, `EARLY_BIRD`, `DEMAND_SURGE`)
   - `PricingContext`: Koltuğun baz fiyatı (`basePrice`), etkinliğe kalan gün/saat, doluluk oranı (`occupancyRate: Double`), satın alma anındaki zaman damgası.
-- [ ] 2. **Somut Strateji Uygulamaları:**
+- [x] 2. **Somut Strateji Uygulamaları:**
   - `StandardPricingStrategy`: Baz fiyatı birebir döner (`basePrice`).
   - `EarlyBirdPricingStrategy`: Etkinliğe 30 günden fazla süre varsa %20 indirim uygular (`basePrice * 0.80`).
   - `DemandSurgePricingStrategy`: Doluluk oranı %80'in üzerindeyse %25 dinamik artış uygular (`basePrice * 1.25`).
-- [ ] 3. **Strateji Fabrikası ve Spring Entegrasyonu:**
+- [x] 3. **Strateji Fabrikası ve Spring Entegrasyonu:**
   - `pricing.strategy.PricingStrategyFactory`: Spring `@Component` olarak tüm `PricingStrategy` bean'lerini bir `Map<PricingStrategyType, PricingStrategy>` olarak toplar ve türe göre OCP'ye uygun strateji nesnesini enjekte eder.
   - `PricingService` arayüzü ve uygulaması: Koltuk fiyatı sorgulanırken etkinliğin kuralına göre dinamik fiyatı hesaplar.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `StandardPricingStrategyTest`, `EarlyBirdPricingStrategyTest`, `DemandSurgePricingStrategyTest`: Farklı tarih ve doluluk senaryolarında kuruş hassasiyetinde (`RoundingMode.HALF_UP`) fiyat doğrulama testleri.
   - `PricingStrategyFactoryTest`: Bilinmeyen veya null strateji talebinde fail-secure hata yönetimi testleri.
 

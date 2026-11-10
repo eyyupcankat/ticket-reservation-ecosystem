@@ -31,6 +31,8 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
 
     Page<Seat> findByStatus(SeatStatus status, Pageable pageable);
 
+    long countByEventId(UUID eventId);
+
     long countByEventIdAndStatus(UUID eventId, SeatStatus status);
 
     boolean existsByEventId(UUID eventId);
