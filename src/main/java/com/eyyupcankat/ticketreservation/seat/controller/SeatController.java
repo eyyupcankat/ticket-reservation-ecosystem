@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateRequestDto;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateResponseDto;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.service.SeatGenerationService;
 import com.eyyupcankat.ticketreservation.seat.service.SeatService;
@@ -13,6 +14,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -95,5 +97,21 @@ public class SeatController {
     @GetMapping("/available-count")
     public long countAvailableSeats(@RequestParam UUID eventId) {
         return seatService.countAvailableSeats(eventId);
+    }
+
+    /**
+     * PATCH /api/v1/seats/{id}/status → Koltuk statüsünü günceller (State Pattern).
+     * Yalnızca ADMIN veya etkinliğin sahibi organizatör koltuğu bloke edebilir ya da blokesini kaldırabilir.
+     *
+     * @param id         koltuk UUID
+     * @param requestDto hedef statü bilgisi
+     * @return güncellenmiş koltuk DTO'su
+     */
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN') or @securityService.isSeatEventOrganizer(#id)")
+    public SeatResponseDto updateSeatStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody SeatStatusChangeRequestDto requestDto) {
+        return seatService.updateSeatStatus(id, requestDto);
     }
 }

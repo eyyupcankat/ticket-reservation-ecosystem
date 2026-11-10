@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.seat.service;
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.mapper.SeatMapper;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
@@ -115,5 +116,41 @@ public class SeatServiceImpl implements SeatService {
     @Transactional(readOnly = true)
     public long countAvailableSeats(UUID eventId) {
         return seatRepository.countByEventIdAndStatus(eventId, SeatStatus.AVAILABLE);
+    }
+
+    /**
+     * Koltuk statüsünü durum makinesi (State Pattern) kurallarına göre günceller.
+     *
+     * <p><b>İş Kuralları:</b>
+     * <ul>
+     *   <li>Organizatör veya Admin yalnızca koltuğu bloke edebilir (BLOCKED) veya blokesini kaldırabilir (AVAILABLE).</li>
+     *   <li>LOCKED ve SOLD statüleri doğrudan bu idari uç noktadan verilemez; rezervasyon akışına aittir.</li>
+     * </ul>
+     *
+     * @param id         koltuk UUID
+     * @param requestDto hedef statü bilgisi
+     * @return güncellenmiş koltuk DTO'su
+     */
+    @Override
+    @Transactional
+    public SeatResponseDto updateSeatStatus(UUID id, SeatStatusChangeRequestDto requestDto) {
+        Seat seat = seatRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.SEAT_NOT_FOUND, "id", id.toString()));
+
+        SeatStatus targetStatus = requestDto.getTargetStatus();
+        SeatStatus currentStatus = seat.getStatus();
+
+        if (SeatStatus.BLOCKED.equals(targetStatus)) {
+            seat.block();
+        } else if (SeatStatus.AVAILABLE.equals(targetStatus)) {
+            seat.unblock();
+        } else {
+            log.warn("Fail-Secure: Unauthorized administrative transition attempted on seat [{}] to status [{}]", id, targetStatus);
+            throw new BaseException(MessageType.INVALID_SEAT_STATE_TRANSITION, currentStatus, targetStatus);
+        }
+
+        Seat saved = seatRepository.save(seat);
+        log.info("Seat status updated id=[{}] oldStatus=[{}] newStatus=[{}]", id, currentStatus, saved.getStatus());
+        return seatMapper.toResponseDto(saved);
     }
 }

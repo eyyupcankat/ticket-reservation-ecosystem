@@ -30,6 +30,7 @@ public enum MessageType {
     EVENT_DATE_IN_PAST("3001", "Event date '%s' is invalid because it is in the past.", HttpStatus.BAD_REQUEST),
     EVENT_ALREADY_CANCELLED("3002", "Event with id '%s' is cancelled and cannot be modified or booked.",
             HttpStatus.BAD_REQUEST),
+    INVALID_EVENT_STATE_TRANSITION("3003", "Invalid event state transition from '%s' to '%s'.", HttpStatus.BAD_REQUEST),
 
     // 4xxx – Seat & Reservation
     SEAT_NOT_FOUND("4000", "Seat with %s '%s' was not found.", HttpStatus.NOT_FOUND),
@@ -44,6 +45,7 @@ public enum MessageType {
     SEATS_ALREADY_GENERATED("4006", "Seats have already been generated for event id '%s'.", HttpStatus.CONFLICT),
     VENUE_CAPACITY_EXCEEDED("4007", "Requested seats count (%d) exceeds venue capacity (%d) for venue '%s'.",
             HttpStatus.BAD_REQUEST),
+    INVALID_SEAT_STATE_TRANSITION("4008", "Invalid seat state transition from '%s' to '%s'.", HttpStatus.BAD_REQUEST),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),

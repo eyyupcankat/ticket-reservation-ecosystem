@@ -4,6 +4,8 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.seat.entity.Seat;
+import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
 import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
 import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
@@ -51,6 +53,7 @@ public class SecurityService {
     private final VenueRepository venueRepository;
     private final EventRepository eventRepository;
     private final TicketRepository ticketRepository;
+    private final SeatRepository seatRepository;
 
     /**
      * Güvenlik bağlamından ({@link SecurityContextHolder}) o anki kimliği doğrulanmış aktif kullanıcıyı getirir.
@@ -189,6 +192,30 @@ public class SecurityService {
                 .orElseThrow(() -> new BaseException(MessageType.TICKET_NOT_FOUND, "id", ticketId.toString()));
 
         return ticket.getUserId() != null && ticket.getUserId().equals(currentUser.getId());
+    }
+
+    /**
+     * Aktif kullanıcının verilen koltuğun ait olduğu etkinliğin organizatörü veya ADMIN olup olmadığını denetler.
+     *
+     * @param seatId denetlenecek koltuğun UUID'si
+     * @return aktif kullanıcı koltuğun bağlı olduğu etkinliğin organizatörüyse veya ADMIN ise {@code true}, aksi halde {@code false}
+     * @throws BaseException koltuk veritabanında bulunamazsa {@link MessageType#SEAT_NOT_FOUND}
+     */
+    @Transactional(readOnly = true)
+    public boolean isSeatEventOrganizer(UUID seatId) {
+        if (seatId == null) {
+            throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION, "Target seat ID for authorization check cannot be null");
+        }
+
+        User currentUser = getAuthenticatedUser();
+        if (Role.ADMIN.equals(currentUser.getRole())) {
+            return true;
+        }
+
+        Seat seat = seatRepository.findById(seatId)
+                .orElseThrow(() -> new BaseException(MessageType.SEAT_NOT_FOUND, "id", seatId.toString()));
+
+        return isEventOrganizer(seat.getEventId());
     }
 }
 

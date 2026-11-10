@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.event.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
@@ -64,6 +65,9 @@ class EventServiceTest {
 
         @Mock
         private EventMapper eventMapper;
+
+        @Mock
+        private SecurityService securityService;
 
         @InjectMocks
         private EventServiceImpl eventService;
@@ -243,7 +247,10 @@ class EventServiceTest {
         @DisplayName("updateEventStatus: DRAFT etkinlik PUBLISHED statüsüne başarıyla geçirilir")
         void updateEventStatus_WhenEventIsNotCancelled_ShouldUpdateStatus() {
                 // GIVEN
+                eventEntity.setStatus(EventStatus.DRAFT);
+                eventEntity.initEventState();
                 given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(eventRepository.save(any(Event.class))).willReturn(eventEntity);
                 given(eventMapper.toResponseDto(any())).willReturn(
                                 EventResponseDto.builder().id(eventId).status(EventStatus.PUBLISHED).build());
 
@@ -252,22 +259,22 @@ class EventServiceTest {
 
                 // THEN
                 assertThat(result.getStatus()).isEqualTo(EventStatus.PUBLISHED);
-                // JPA Dirty Checking: event entity içinde setStatus çağrıldı mı?
                 assertThat(eventEntity.getStatus()).isEqualTo(EventStatus.PUBLISHED);
         }
 
         @Test
-        @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → EVENT_ALREADY_CANCELLED")
+        @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → INVALID_EVENT_STATE_TRANSITION")
         void updateEventStatus_WhenEventIsCancelled_ShouldThrowBaseException() {
                 // GIVEN: Etkinlik zaten iptal edilmiş
                 eventEntity.setStatus(EventStatus.CANCELLED);
+                eventEntity.initEventState();
                 given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
 
                 // WHEN + THEN
                 assertThatThrownBy(() -> eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
                                 .isInstanceOf(BaseException.class)
                                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                                                .isEqualTo(MessageType.EVENT_ALREADY_CANCELLED));
+                                                .isEqualTo(MessageType.INVALID_EVENT_STATE_TRANSITION));
         }
 
         // ─── getAllEvents

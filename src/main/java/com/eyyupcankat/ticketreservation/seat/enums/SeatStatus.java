@@ -6,5 +6,6 @@ package com.eyyupcankat.ticketreservation.seat.enums;
 public enum SeatStatus {
     AVAILABLE,
     LOCKED,
-    SOLD
+    SOLD,
+    BLOCKED
 }

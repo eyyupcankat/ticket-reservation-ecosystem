@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.seat.service;
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.mapper.SeatMapper;
@@ -205,6 +206,91 @@ class SeatServiceTest {
 
         // THEN
         assertThat(count).isZero();
+    }
+
+    // ─── updateSeatStatus ────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("updateSeatStatus: Koltuk BLOCKED statüsüne başarıyla geçirilir")
+    void updateSeatStatus_WhenBlockRequested_ShouldUpdateToBlocked() {
+        // GIVEN
+        SeatStatusChangeRequestDto request = SeatStatusChangeRequestDto.builder()
+                .targetStatus(SeatStatus.BLOCKED)
+                .build();
+        seatEntity.setStatus(SeatStatus.AVAILABLE);
+        seatEntity.initSeatState();
+
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(seatRepository.save(seatEntity)).willReturn(seatEntity);
+        given(seatMapper.toResponseDto(seatEntity)).willReturn(
+                SeatResponseDto.builder().id(seatId).status(SeatStatus.BLOCKED).build());
+
+        // WHEN
+        SeatResponseDto result = seatService.updateSeatStatus(seatId, request);
+
+        // THEN
+        assertThat(result.getStatus()).isEqualTo(SeatStatus.BLOCKED);
+        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.BLOCKED);
+        verify(seatRepository).save(seatEntity);
+    }
+
+    @Test
+    @DisplayName("updateSeatStatus: Koltuk AVAILABLE statüsüne (unblock) başarıyla geçirilir")
+    void updateSeatStatus_WhenUnblockRequested_ShouldUpdateToAvailable() {
+        // GIVEN
+        SeatStatusChangeRequestDto request = SeatStatusChangeRequestDto.builder()
+                .targetStatus(SeatStatus.AVAILABLE)
+                .build();
+        seatEntity.setStatus(SeatStatus.BLOCKED);
+        seatEntity.initSeatState();
+
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(seatRepository.save(seatEntity)).willReturn(seatEntity);
+        given(seatMapper.toResponseDto(seatEntity)).willReturn(
+                SeatResponseDto.builder().id(seatId).status(SeatStatus.AVAILABLE).build());
+
+        // WHEN
+        SeatResponseDto result = seatService.updateSeatStatus(seatId, request);
+
+        // THEN
+        assertThat(result.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+        verify(seatRepository).save(seatEntity);
+    }
+
+    @Test
+    @DisplayName("updateSeatStatus: İdari uç noktadan SOLD atanmaya çalışıldığında INVALID_SEAT_STATE_TRANSITION")
+    void updateSeatStatus_WhenDirectSoldAttempted_ShouldThrowBaseException() {
+        // GIVEN
+        SeatStatusChangeRequestDto request = SeatStatusChangeRequestDto.builder()
+                .targetStatus(SeatStatus.SOLD)
+                .build();
+        seatEntity.setStatus(SeatStatus.AVAILABLE);
+        seatEntity.initSeatState();
+
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> seatService.updateSeatStatus(seatId, request))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION));
+    }
+
+    @Test
+    @DisplayName("updateSeatStatus: Olmayan koltuk ID'si ile SEAT_NOT_FOUND fırlatılır")
+    void updateSeatStatus_WhenSeatNotFound_ShouldThrowBaseException() {
+        // GIVEN
+        SeatStatusChangeRequestDto request = SeatStatusChangeRequestDto.builder()
+                .targetStatus(SeatStatus.BLOCKED)
+                .build();
+        given(seatRepository.findById(seatId)).willReturn(Optional.empty());
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> seatService.updateSeatStatus(seatId, request))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.SEAT_NOT_FOUND));
     }
 }
 

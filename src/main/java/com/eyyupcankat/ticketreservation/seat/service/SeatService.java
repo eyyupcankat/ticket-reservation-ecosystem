@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.seat.service;
 
 import com.eyyupcankat.ticketreservation.seat.dto.SeatResponseDto;
+import com.eyyupcankat.ticketreservation.seat.dto.SeatStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -60,5 +61,14 @@ public interface SeatService {
      * @return AVAILABLE statüsündeki koltuk sayısı
      */
     long countAvailableSeats(UUID eventId);
+
+    /**
+     * Koltuk statüsünü durum makinesi (State Pattern) kurallarına göre günceller (Organizatör/Admin idari bloke).
+     *
+     * @param id         koltuk UUID
+     * @param requestDto hedef statü bilgisi
+     * @return güncellenmiş koltuk DTO'su
+     */
+    SeatResponseDto updateSeatStatus(UUID id, SeatStatusChangeRequestDto requestDto);
 }
 

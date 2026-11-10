@@ -14,7 +14,7 @@ Bu aşamada:
 ## 2. Alt Görevler (Sub-tasks)
 
 ### Görev 4.1: State Pattern ve Statü Geçiş Uçları (Seat & Event State Machines)
-- [ ] 1. **Koltuk Durum Makinesi (Seat State Machine):**
+- [x] 1. **Koltuk Durum Makinesi (Seat State Machine):**
   - `SeatStatus` enum değerleri: `AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`.
   - `seat.state.SeatState` interface'i:
     - `lock(Seat seat)`
@@ -28,7 +28,7 @@ Bu aşamada:
     - `SoldSeatState`: Tüm geçişler kilitlidir (Terminal/Immutable State - Sadece iade durumunda kontrollü iade süreci tetiklenebilir).
     - `BlockedSeatState`: `unblock()` $\rightarrow$ `AVAILABLE`.
   - `Seat` entity'si içine `transitionTo(SeatState newState)` metodu ve JPA `@PostLoad` hook'u ile statüden ilgili State nesnesini ayağa kaldıran fabrika mantığı.
-- [ ] 2. **Etkinlik Durum Makinesi (Event State Machine):**
+- [x] 2. **Etkinlik Durum Makinesi (Event State Machine):**
   - `EventStatus` enum değerleri: `DRAFT`, `PUBLISHED`, `SUSPENDED`, `CANCELLED`, `COMPLETED`.
   - `event.state.EventState` interface'i:
     - `publish(Event event)`
@@ -42,14 +42,14 @@ Bu aşamada:
     - `SuspendedEventState`: Yalnızca Admin incelemesiyle `resume()` $\rightarrow$ `PUBLISHED` veya `cancel()` $\rightarrow$ `CANCELLED` edilebilir. **Bilet satışı kesinlikle engellenir.**
     - `CancelledEventState`: Son durumdur (Terminal State). Hiçbir geçişe izin verilmez.
     - `CompletedEventState`: Etkinlik başarıyla sonlanmıştır. Hakediş/Escrow sürecine hazırdır.
-- [ ] 3. **Statü Yönetim REST Endpoint'leri:**
+- [x] 3. **Statü Yönetim REST Endpoint'leri:**
   - `PATCH /api/v1/events/{id}/status`:
     - DTO: `EventStatusChangeRequestDto` (`@NotNull EventStatus targetStatus`, `String reason`).
     - Güvenlik: Yalnızca organizatör (`isEventOrganizer`) veya `ADMIN` çağırabilir. `SUSPENDED`'dan `PUBLISHED`'a geri dönüş yalnızca `ADMIN` yetkisindedir.
   - `PATCH /api/v1/seats/{id}/status`:
     - DTO: `SeatStatusChangeRequestDto` (`@NotNull SeatStatus targetStatus`).
     - Güvenlik: Yalnızca etkinlik organizatörü veya `ADMIN` koltuk bloke edebilir/açabilir (`BLOCKED`/`AVAILABLE`).
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `SeatStateTest` & `EventStateTest` (Unit Tests): Tüm geçerli ve geçersiz geçiş matrisinin (State Transition Matrix) %100 kapsama ile doğrulanması.
   - `EventControllerStatusTest` & `SeatControllerStatusTest` (WebMvcTest): 200 OK, 400 Bad Request, 403 Forbidden, 409 Conflict durumlarının testi.
 

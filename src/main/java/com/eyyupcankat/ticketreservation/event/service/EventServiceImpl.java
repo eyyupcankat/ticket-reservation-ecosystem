@@ -2,15 +2,19 @@ package com.eyyupcankat.ticketreservation.event.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.event.specification.EventSpecification;
+import com.eyyupcankat.ticketreservation.user.entity.User;
+import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
@@ -42,6 +46,7 @@ public class EventServiceImpl implements EventService {
     private final UserRepository userRepository;
     private final VenueRepository venueRepository;
     private final EventMapper eventMapper;
+    private final SecurityService securityService;
 
     /**
      * Yeni etkinlik oluşturur.
@@ -113,28 +118,59 @@ public class EventServiceImpl implements EventService {
     }
 
     /**
-     * Etkinlik statüsünü günceller.
+     * Etkinlik statüsünü durum makinesi (State Pattern) kurallarına göre günceller.
      *
-     * <p>İş Kuralı: Bir etkinlik CANCELLED statüsüne geçtikten sonra
-     * başka bir statüye alınamaz. Bu kuralın ihlali EVENT_ALREADY_CANCELLED ile raporlanır.
-     * "Find then modify" (dirty checking) pattern'ı: entity'yi JPA context'te değiştiririz,
-     * transaction commit'te otomatik flush gerçekleşir, explicit save() gerekmez.
+     * <p><b>Güvenlik ve İş Kuralları:</b>
+     * <ul>
+     *   <li>SUSPENDED durumundaki bir etkinliğin tekrar PUBLISHED durumuna getirilmesi (resume)
+     *       yalnızca sistem yöneticisinin (ADMIN) yetkisindedir. Aksi halde fail-secure olarak
+     *       {@link MessageType#ACCESS_DENIED} fırlatılır.</li>
+     *   <li>Etkinliğin durum geçişleri (publish, suspend, resume, cancel, complete) doğrudan
+     *       {@link com.eyyupcankat.ticketreservation.event.state.EventState} üzerinden tetiklenir.</li>
+     * </ul>
      */
     @Override
     @Transactional
-    public EventResponseDto updateEventStatus(UUID id, EventStatus status) {
+    public EventResponseDto updateEventStatus(UUID id, EventStatusChangeRequestDto requestDto) {
         Event event = eventRepository.findById(id)
                 .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
 
-        // İş Kuralı: Zaten iptal edilmiş etkinlik değiştirilemez
-        if (EventStatus.CANCELLED.equals(event.getStatus())) {
-            throw new BaseException(MessageType.EVENT_ALREADY_CANCELLED, id.toString());
+        EventStatus targetStatus = requestDto.getTargetStatus();
+        EventStatus currentStatus = event.getStatus();
+
+        // Güvenlik Kuralı: SUSPENDED -> PUBLISHED geçişi yalnızca ADMIN tarafından yapılabilir
+        if (EventStatus.SUSPENDED.equals(currentStatus) && EventStatus.PUBLISHED.equals(targetStatus)) {
+            User currentUser = securityService.getAuthenticatedUser();
+            if (!Role.ADMIN.equals(currentUser.getRole())) {
+                log.warn("Fail-Secure: User [{}] with role [{}] attempted to resume SUSPENDED event [{}]",
+                        currentUser.getEmail(), currentUser.getRole(), id);
+                throw new BaseException(MessageType.ACCESS_DENIED);
+            }
         }
 
-        event.setStatus(status);
-        // JPA dirty checking: status değiştiği için commit'te UPDATE sorgusu otomatik çalışır
-        log.info("Event status updated id=[{}] newStatus=[{}]", id, status);
-        return eventMapper.toResponseDto(event);
+        switch (targetStatus) {
+            case PUBLISHED -> {
+                if (EventStatus.SUSPENDED.equals(currentStatus)) {
+                    event.resume();
+                } else {
+                    event.publish();
+                }
+            }
+            case SUSPENDED -> event.suspend(requestDto.getReason());
+            case CANCELLED -> event.cancel(requestDto.getReason());
+            case COMPLETED -> event.complete();
+            case DRAFT -> throw new BaseException(MessageType.INVALID_EVENT_STATE_TRANSITION, currentStatus, targetStatus);
+        }
+
+        Event saved = eventRepository.save(event);
+        log.info("Event status updated id=[{}] oldStatus=[{}] newStatus=[{}]", id, currentStatus, saved.getStatus());
+        return eventMapper.toResponseDto(saved);
+    }
+
+    @Override
+    @Transactional
+    public EventResponseDto updateEventStatus(UUID id, EventStatus status) {
+        return updateEventStatus(id, EventStatusChangeRequestDto.builder().targetStatus(status).build());
     }
 
     /**

@@ -7,6 +7,7 @@ import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
@@ -251,10 +252,11 @@ class EventControllerTest {
                 .status(EventStatus.PUBLISHED)
                 .build();
 
-        given(eventService.updateEventStatus(eventId, EventStatus.PUBLISHED)).willReturn(updated);
+        given(eventService.updateEventStatus(eq(eventId), any(EventStatusChangeRequestDto.class))).willReturn(updated);
 
         mockMvc.perform(patch("/api/v1/events/{id}/status", eventId)
-                        .param("status", "PUBLISHED"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"PUBLISHED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload.status", is("PUBLISHED")));
     }
@@ -262,11 +264,12 @@ class EventControllerTest {
     @Test
     @DisplayName("PATCH /events/{id}/status: CANCELLED etkinlik değiştirilemez → 400 döner")
     void updateEventStatus_WhenCancelled_ShouldReturn400() throws Exception {
-        given(eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
+        given(eventService.updateEventStatus(eq(eventId), any(EventStatusChangeRequestDto.class)))
                 .willThrow(new BaseException(MessageType.EVENT_ALREADY_CANCELLED, eventId.toString()));
 
         mockMvc.perform(patch("/api/v1/events/{id}/status", eventId)
-                        .param("status", "PUBLISHED"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"PUBLISHED\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode", is("3002")));
     }
