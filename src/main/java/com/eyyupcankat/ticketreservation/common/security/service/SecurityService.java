@@ -91,6 +91,11 @@ public class SecurityService {
             throw new BaseException(MessageType.AUTHENTICATION_ROLE_NOT_FOUND);
         }
 
+        if (currentUser.isSuspended()) {
+            log.warn("Security check rejected: User [{}] is suspended", email);
+            throw new BaseException(MessageType.ACCOUNT_SUSPENDED);
+        }
+
         return currentUser;
     }
 

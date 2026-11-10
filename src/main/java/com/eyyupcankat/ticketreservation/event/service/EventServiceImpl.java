@@ -5,6 +5,7 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
@@ -175,6 +176,53 @@ public class EventServiceImpl implements EventService {
         event.setVerified(true);
         Event saved = eventRepository.save(event);
         log.info("Event verified successfully with id=[{}] name=[{}]", id, saved.getName());
+        return eventMapper.toResponseDto(saved);
+    }
+
+    /**
+     * Etkinlik bilgilerini günceller (PUT /api/v1/events/{id}).
+     *
+     * <p><b>İş Kuralları ve Doğrulamalar:</b>
+     * 1. Etkinlik mevcut mu? (Bulunamazsa EVENT_NOT_FOUND)
+     * 2. İptal edilmiş mi? CANCELLED durumundaki etkinlik güncellenemez (EVENT_ALREADY_CANCELLED).
+     * 3. Tarih kontrolü: Etkinlik tarihi geçmişte olamaz (EVENT_DATE_IN_PAST).
+     * 4. Mekan kontrolü: Belirtilen venueId sistemde mevcut olmalıdır (VENUE_NOT_FOUND).
+     *    Mekan bilgileri (venueName, venueAddress) entity'ye mühürlenir.
+     * 5. Güncelleme kaydedilir ve yanıt DTO'su dönülür.
+     *
+     * @param id         güncellenecek etkinlik UUID
+     * @param requestDto güncellenecek etkinlik bilgileri
+     * @return güncellenmiş etkinlik yanıt DTO'su
+     */
+    @Override
+    @Transactional
+    public EventResponseDto updateEvent(UUID id, EventUpdateRequestDto requestDto) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", id.toString()));
+
+        // İş Kuralı: CANCELLED etkinlik güncellenemez
+        if (event.getStatus() == EventStatus.CANCELLED) {
+            throw new BaseException(MessageType.EVENT_ALREADY_CANCELLED, id.toString());
+        }
+
+        // İş Kuralı: Tarih geçmişte mi?
+        if (requestDto.getDate() != null && requestDto.getDate().isBefore(LocalDateTime.now())) {
+            throw new BaseException(MessageType.EVENT_DATE_IN_PAST, requestDto.getDate().toString());
+        }
+
+        // İş Kuralı: Mekan var mı?
+        Venue venue = venueRepository.findById(requestDto.getVenueId())
+                .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", requestDto.getVenueId().toString()));
+
+        event.setName(requestDto.getName());
+        event.setDate(requestDto.getDate());
+        event.setEventDetails(requestDto.getEventDetails());
+        event.setVenueId(venue.getId());
+        event.setVenueName(venue.getName());
+        event.setVenueAddress(venue.getAddress());
+
+        Event saved = eventRepository.save(event);
+        log.info("Event updated successfully with id=[{}] name=[{}] venue=[{}]", saved.getId(), saved.getName(), venue.getName());
         return eventMapper.toResponseDto(saved);
     }
 }

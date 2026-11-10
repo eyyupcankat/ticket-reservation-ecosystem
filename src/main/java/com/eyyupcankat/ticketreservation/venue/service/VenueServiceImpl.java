@@ -8,6 +8,7 @@ import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.mapper.VenueMapper;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
@@ -170,6 +171,70 @@ public class VenueServiceImpl implements VenueService {
                 .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", id.toString()));
         venueRepository.delete(venue);
         log.info("Venue soft-deleted with id=[{}]", id);
+    }
+
+    /**
+     * Mekan bilgilerini günceller (PUT /api/v1/venues/{id}).
+     *
+     * <p><b>İş Kuralları (Adres Bazlı Benzersizlik & Rol Kapsamı):</b>
+     * 1. Mekan veritabanında mevcut mu? (Bulunamazsa VENUE_NOT_FOUND).
+     * 2. Admin isteklerinde: Sadece genel (Global) mekanlar taranır (kendi ID'si hariç).
+     *    Aynı şehir ve adreste başka bir global mekan varsa DATA_INTEGRITY_VIOLATION fırlatılır.
+     * 3. Organizatör isteklerinde: Hem genel mekanlar hem de o organizatörün kendi mekanları taranır (kendi ID'si hariç).
+     *    Aynı şehir ve adreste başka bir global mekan veya organizatörün başka bir mekanı varsa DATA_INTEGRITY_VIOLATION fırlatılır.
+     * 4. Alanlar güncellenir ve kaydedilir.
+     *
+     * @param id         güncellenecek mekan UUID
+     * @param requestDto güncellenecek mekan payload'ı
+     * @return güncellenmiş mekan DTO'su
+     */
+    @Override
+    @Transactional
+    public VenueResponseDto updateVenue(UUID id, VenueUpdateRequestDto requestDto) {
+        Venue venue = venueRepository.findById(id)
+                .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", id.toString()));
+
+        User currentUser = securityService.getAuthenticatedUser();
+        Set<String> globalCreators = getGlobalCreatorEmails();
+
+        String normalizedCity = requestDto.getCity().trim();
+        String normalizedAddress = requestDto.getAddress().trim();
+
+        if (Role.ADMIN.equals(currentUser.getRole())) {
+            boolean globalExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(
+                    normalizedCity, normalizedAddress, globalCreators, id);
+            if (globalExists) {
+                log.warn("Admin attempted to update venue to duplicate global venue address at [{}, {}]", normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "A global venue with the specified address already exists in the catalog.");
+            }
+        } else if (Role.ORGANIZER.equals(currentUser.getRole())) {
+            boolean globalExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(
+                    normalizedCity, normalizedAddress, globalCreators, id);
+            if (globalExists) {
+                log.warn("Organizer attempted to update venue to duplicate a global venue at [{}, {}]", normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "A global venue already exists at this address. Please use the existing venue.");
+            }
+
+            boolean myVenueExists = venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByAndIdNot(
+                    normalizedCity, normalizedAddress, currentUser.getEmail(), id);
+            if (myVenueExists) {
+                log.warn("Organizer [{}] attempted to update venue to duplicate own venue at [{}, {}]",
+                        currentUser.getEmail(), normalizedCity, normalizedAddress);
+                throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION,
+                        "You have already registered a venue at this address.");
+            }
+        }
+
+        venue.setName(requestDto.getName().trim());
+        venue.setCity(normalizedCity);
+        venue.setAddress(normalizedAddress);
+        venue.setCapacity(requestDto.getCapacity());
+
+        Venue saved = venueRepository.save(venue);
+        log.info("Venue updated successfully with id=[{}] name=[{}] city=[{}]", saved.getId(), saved.getName(), saved.getCity());
+        return venueMapper.toResponseDto(saved);
     }
 
     private Set<String> getGlobalCreatorEmails() {

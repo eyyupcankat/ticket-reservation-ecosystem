@@ -16,6 +16,8 @@ import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -114,6 +116,9 @@ public class AuthServiceImpl implements AuthService {
             authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(normalizedEmail, request.getPassword())
             );
+        } catch (LockedException | DisabledException e) {
+            log.warn("Login rejected: Account is suspended for email [{}]", normalizedEmail);
+            throw new BaseException(MessageType.ACCOUNT_SUSPENDED);
         } catch (AuthenticationException e) {
             log.warn("Login authentication failed for email [{}]: {}", normalizedEmail, e.getMessage());
             throw new BaseException(MessageType.INVALID_CREDENTIALS);
@@ -124,6 +129,11 @@ public class AuthServiceImpl implements AuthService {
                     log.error("User authenticated successfully but not found in repository: [{}]", normalizedEmail);
                     return new BaseException(MessageType.USER_NOT_FOUND, "email", normalizedEmail);
                 });
+
+        if (user.isSuspended()) {
+            log.warn("Login blocked: Account is suspended for email [{}]", normalizedEmail);
+            throw new BaseException(MessageType.ACCOUNT_SUSPENDED);
+        }
 
         String accessToken = jwtTokenProvider.generateAccessToken(user.getEmail(), user.getRole());
         String refreshToken = jwtTokenProvider.generateRefreshToken(user.getEmail());
@@ -159,6 +169,11 @@ public class AuthServiceImpl implements AuthService {
                     log.error("User not found for valid refresh token subject: [{}]", email);
                     return new BaseException(MessageType.USER_NOT_FOUND, "email", email);
                 });
+
+        if (user.isSuspended()) {
+            log.warn("Refresh token rejected: Account is suspended for user [{}]", email);
+            throw new BaseException(MessageType.ACCOUNT_SUSPENDED);
+        }
 
         String newAccessToken = jwtTokenProvider.generateAccessToken(user.getEmail(), user.getRole());
         log.info("Access token successfully refreshed for user: [{}]", user.getEmail());

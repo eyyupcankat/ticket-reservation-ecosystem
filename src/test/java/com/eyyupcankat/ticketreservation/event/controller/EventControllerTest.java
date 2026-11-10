@@ -7,6 +7,7 @@ import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +68,7 @@ class EventControllerTest {
 
     private UUID eventId;
     private UUID organizerId;
+    private UUID venueId;
     private EventResponseDto eventResponseDto;
 
     @BeforeEach
@@ -82,6 +85,7 @@ class EventControllerTest {
 
         eventId = UUID.randomUUID();
         organizerId = UUID.randomUUID();
+        venueId = UUID.randomUUID();
 
         eventResponseDto = EventResponseDto.builder()
                 .id(eventId)
@@ -315,6 +319,71 @@ class EventControllerTest {
                 .willThrow(new BaseException(MessageType.EVENT_NOT_FOUND, "id", eventId.toString()));
 
         mockMvc.perform(patch("/api/v1/events/{id}/verify", eventId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("3000")));
+    }
+
+    // ─── PUT /api/v1/events/{id} ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("PUT /events/{id}: Geçerli payload ile 200 döner")
+    void updateEvent_WithValidPayload_ShouldReturn200() throws Exception {
+        EventUpdateRequestDto request = EventUpdateRequestDto.builder()
+                .name("Updated Rock Festival")
+                .date(LocalDateTime.now().plusDays(10))
+                .venueId(venueId)
+                .eventDetails("{\"artist\": \"Metallica\"}")
+                .build();
+
+        EventResponseDto updatedDto = EventResponseDto.builder()
+                .id(eventId)
+                .name("Updated Rock Festival")
+                .date(request.getDate())
+                .venueName("Zorlu PSM")
+                .venueAddress("Istanbul")
+                .build();
+
+        given(eventService.updateEvent(eq(eventId), any(EventUpdateRequestDto.class))).willReturn(updatedDto);
+
+        mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.name", is("Updated Rock Festival")))
+                .andExpect(jsonPath("$.payload.venueName", is("Zorlu PSM")));
+    }
+
+    @Test
+    @DisplayName("PUT /events/{id}: Geçersiz/geçmiş tarih ile 400 döner")
+    void updateEvent_WithPastDate_ShouldReturn400() throws Exception {
+        EventUpdateRequestDto request = EventUpdateRequestDto.builder()
+                .name("Updated Rock Festival")
+                .date(LocalDateTime.now().minusDays(1))
+                .venueId(venueId)
+                .build();
+
+        mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("PUT /events/{id}: Olmayan etkinlik ile 404 döner")
+    void updateEvent_WhenNotFound_ShouldReturn404() throws Exception {
+        EventUpdateRequestDto request = EventUpdateRequestDto.builder()
+                .name("Updated Rock Festival")
+                .date(LocalDateTime.now().plusDays(10))
+                .venueId(venueId)
+                .build();
+
+        given(eventService.updateEvent(eq(eventId), any(EventUpdateRequestDto.class)))
+                .willThrow(new BaseException(MessageType.EVENT_NOT_FOUND, "id", eventId.toString()));
+
+        mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode", is("3000")));
     }

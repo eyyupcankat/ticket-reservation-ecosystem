@@ -3,6 +3,8 @@ package com.eyyupcankat.ticketreservation.user.controller;
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -122,5 +125,53 @@ public class UserController {
     @PreAuthorize("hasRole('ADMIN')")
     public UserResponseDto verifyUser(@PathVariable UUID id) {
         return userService.verifyUser(id);
+    }
+
+    /**
+     * PUT /api/v1/users/{id} → Kullanıcı profil bilgilerini günceller.
+     * Kullanıcı yalnızca kendi profilini veya sistem yöneticisi (ADMIN) herkesinkini güncelleyebilir.
+     *
+     * @param id         güncellenecek kullanıcı UUID
+     * @param requestDto güncellenecek profil bilgileri
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("@securityService.isAccountOwner(#id)")
+    public UserResponseDto updateUser(
+            @PathVariable UUID id,
+            @Valid @RequestBody UserUpdateRequestDto requestDto) {
+        return userService.updateUser(id, requestDto);
+    }
+
+    /**
+     * PATCH /api/v1/users/{id}/role → Kullanıcının rolünü günceller.
+     * Yalnızca sistem yöneticileri (ADMIN) erişebilir.
+     *
+     * @param id         rolü değiştirilecek kullanıcı UUID
+     * @param requestDto yeni atanacak rol bilgisi
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    @PatchMapping("/{id}/role")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserResponseDto updateUserRole(
+            @PathVariable UUID id,
+            @Valid @RequestBody UserRoleUpdateRequestDto requestDto) {
+        return userService.updateUserRole(id, requestDto);
+    }
+
+    /**
+     * PATCH /api/v1/users/{id}/suspend → Kullanıcı hesabını dondurur/askıya alır veya askıyı kaldırır.
+     * Yalnızca sistem yöneticileri (ADMIN) erişebilir.
+     *
+     * @param id        durumu değiştirilecek kullanıcı UUID
+     * @param suspended opsiyonel boolean parametre (varsayılan: true)
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    @PatchMapping("/{id}/suspend")
+    @PreAuthorize("hasRole('ADMIN')")
+    public UserResponseDto suspendUser(
+            @PathVariable UUID id,
+            @RequestParam(required = false, defaultValue = "true") boolean suspended) {
+        return userService.suspendUser(id, suspended);
     }
 }

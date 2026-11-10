@@ -6,6 +6,8 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.service.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +32,7 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
@@ -37,6 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -265,6 +269,135 @@ class UserControllerTest {
                 .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
 
         mockMvc.perform(patch("/api/v1/users/{id}/verify", userId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    // ─── PUT /api/v1/users/{id} ──────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("PUT /users/{id}: Geçerli payload ile 200 döner")
+    void updateUser_WithValidPayload_ShouldReturn200() throws Exception {
+        UserUpdateRequestDto request = UserUpdateRequestDto.builder()
+                .name("Updated Name")
+                .phoneNumber("+905551234567")
+                .build();
+
+        UserResponseDto updatedDto = UserResponseDto.builder()
+                .id(userId)
+                .email("test@example.com")
+                .name("Updated Name")
+                .phoneNumber("+905551234567")
+                .role(Role.USER)
+                .build();
+
+        given(userService.updateUser(eq(userId), any(UserUpdateRequestDto.class))).willReturn(updatedDto);
+
+        mockMvc.perform(put("/api/v1/users/{id}", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.name", is("Updated Name")))
+                .andExpect(jsonPath("$.payload.phoneNumber", is("+905551234567")));
+    }
+
+    @Test
+    @DisplayName("PUT /users/{id}: Boş isim ile 400 Bad Request döner")
+    void updateUser_WithBlankName_ShouldReturn400() throws Exception {
+        UserUpdateRequestDto request = UserUpdateRequestDto.builder()
+                .name("")
+                .build();
+
+        mockMvc.perform(put("/api/v1/users/{id}", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("PUT /users/{id}: Olmayan kullanıcı ile 404 döner")
+    void updateUser_WhenNotFound_ShouldReturn404() throws Exception {
+        UserUpdateRequestDto request = UserUpdateRequestDto.builder()
+                .name("Updated Name")
+                .build();
+
+        given(userService.updateUser(eq(userId), any(UserUpdateRequestDto.class)))
+                .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
+
+        mockMvc.perform(put("/api/v1/users/{id}", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    // ─── PATCH /api/v1/users/{id}/role ──────────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH /users/{id}/role: Geçerli rol ile 200 döner")
+    void updateUserRole_WithValidPayload_ShouldReturn200() throws Exception {
+        UserRoleUpdateRequestDto request = UserRoleUpdateRequestDto.builder()
+                .role(Role.ORGANIZER)
+                .build();
+
+        UserResponseDto updatedDto = UserResponseDto.builder()
+                .id(userId)
+                .email("test@example.com")
+                .role(Role.ORGANIZER)
+                .build();
+
+        given(userService.updateUserRole(eq(userId), any(UserRoleUpdateRequestDto.class))).willReturn(updatedDto);
+
+        mockMvc.perform(patch("/api/v1/users/{id}/role", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.role", is("ORGANIZER")));
+    }
+
+    @Test
+    @DisplayName("PATCH /users/{id}/role: Null rol ile 400 Bad Request döner")
+    void updateUserRole_WithNullRole_ShouldReturn400() throws Exception {
+        UserRoleUpdateRequestDto request = UserRoleUpdateRequestDto.builder()
+                .role(null)
+                .build();
+
+        mockMvc.perform(patch("/api/v1/users/{id}/role", userId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    // ─── PATCH /api/v1/users/{id}/suspend ───────────────────────────────────────
+
+    @Test
+    @DisplayName("PATCH /users/{id}/suspend: Kullanıcı askıya alınır ve 200 döner")
+    void suspendUser_WhenExists_ShouldReturn200() throws Exception {
+        UserResponseDto suspendedDto = UserResponseDto.builder()
+                .id(userId)
+                .email("test@example.com")
+                .role(Role.USER)
+                .isSuspended(true)
+                .build();
+
+        given(userService.suspendUser(userId, true)).willReturn(suspendedDto);
+
+        mockMvc.perform(patch("/api/v1/users/{id}/suspend", userId)
+                        .param("suspended", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.isSuspended", is(true)));
+    }
+
+    @Test
+    @DisplayName("PATCH /users/{id}/suspend: Olmayan kullanıcı ile 404 döner")
+    void suspendUser_WhenNotFound_ShouldReturn404() throws Exception {
+        given(userService.suspendUser(userId, true))
+                .willThrow(new BaseException(MessageType.USER_NOT_FOUND, "id", userId.toString()));
+
+        mockMvc.perform(patch("/api/v1/users/{id}/suspend", userId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode", is("2000")));
     }

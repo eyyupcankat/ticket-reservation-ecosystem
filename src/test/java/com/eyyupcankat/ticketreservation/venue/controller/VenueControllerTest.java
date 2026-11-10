@@ -6,6 +6,7 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.service.VenueService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,12 +29,14 @@ import java.util.UUID;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -224,6 +227,71 @@ class VenueControllerTest {
 
         mockMvc.perform(delete("/api/v1/venues/{id}", venueId))
                 .andExpect(status().isInternalServerError());
+    }
+
+    // ─── PUT /api/v1/venues/{id} ─────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("PUT /venues/{id}: Geçerli payload ile 200 döner")
+    void updateVenue_WithValidPayload_ShouldReturn200() throws Exception {
+        VenueUpdateRequestDto request = VenueUpdateRequestDto.builder()
+                .name("Zorlu PSM Ana Tiyatro")
+                .city("Istanbul")
+                .address("Zorlu Center Kat 1")
+                .capacity(2500)
+                .build();
+
+        VenueResponseDto updatedDto = VenueResponseDto.builder()
+                .id(venueId)
+                .name("Zorlu PSM Ana Tiyatro")
+                .city("Istanbul")
+                .address("Zorlu Center Kat 1")
+                .capacity(2500)
+                .build();
+
+        given(venueService.updateVenue(eq(venueId), any(VenueUpdateRequestDto.class))).willReturn(updatedDto);
+
+        mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.name", is("Zorlu PSM Ana Tiyatro")))
+                .andExpect(jsonPath("$.payload.capacity", is(2500)));
+    }
+
+    @Test
+    @DisplayName("PUT /venues/{id}: Boş isim ile 400 Bad Request döner")
+    void updateVenue_WithBlankName_ShouldReturn400() throws Exception {
+        VenueUpdateRequestDto request = VenueUpdateRequestDto.builder()
+                .name("")
+                .city("Istanbul")
+                .address("Zorlu Center Kat 1")
+                .build();
+
+        mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("PUT /venues/{id}: Olmayan mekan ile 404 döner")
+    void updateVenue_WhenNotFound_ShouldReturn404() throws Exception {
+        VenueUpdateRequestDto request = VenueUpdateRequestDto.builder()
+                .name("Updated Venue")
+                .city("Istanbul")
+                .address("Address")
+                .build();
+
+        given(venueService.updateVenue(eq(venueId), any(VenueUpdateRequestDto.class)))
+                .willThrow(new BaseException(MessageType.VENUE_NOT_FOUND, "id", venueId.toString()));
+
+        mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.errorCode", is("6000")));
     }
 }
 

@@ -24,10 +24,15 @@ public class UserResponseDto {
 
     private UUID id;
     private String email;
+    private String name;
+    private String phoneNumber;
     private Role role;
 
     @JsonProperty("isVerified")
     private boolean isVerified;
+
+    @JsonProperty("isSuspended")
+    private boolean isSuspended;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

@@ -8,6 +8,7 @@ import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.mapper.VenueMapper;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
@@ -242,5 +243,109 @@ class VenueServiceTest {
                 .isInstanceOf(BaseException.class);
 
         verify(venueRepository, never()).delete(any(Venue.class));
+    }
+
+    // ─── updateVenue ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("updateVenue: Admin tarafından geçerli bilgilerle mekan başarıyla güncellenir")
+    void updateVenue_WhenAdminUpdatesSuccessfully() {
+        VenueUpdateRequestDto updateDto = VenueUpdateRequestDto.builder()
+                .name("Zorlu PSM Ana Tiyatro")
+                .city("Istanbul")
+                .address("Zorlu Center Kat 1")
+                .capacity(2500)
+                .build();
+
+        VenueResponseDto updatedResponseDto = VenueResponseDto.builder()
+                .id(venueId)
+                .name("Zorlu PSM Ana Tiyatro")
+                .city("Istanbul")
+                .address("Zorlu Center Kat 1")
+                .capacity(2500)
+                .build();
+
+        given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+        given(securityService.getAuthenticatedUser()).willReturn(adminUser);
+        given(userRepository.findByRole(Role.ADMIN)).willReturn(List.of(adminUser));
+        given(venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(
+                eq("Istanbul"), eq("Zorlu Center Kat 1"), any(), eq(venueId))).willReturn(false);
+        given(venueRepository.save(venueEntity)).willReturn(venueEntity);
+        given(venueMapper.toResponseDto(venueEntity)).willReturn(updatedResponseDto);
+
+        VenueResponseDto result = venueService.updateVenue(venueId, updateDto);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getName()).isEqualTo("Zorlu PSM Ana Tiyatro");
+        assertThat(venueEntity.getName()).isEqualTo("Zorlu PSM Ana Tiyatro");
+        assertThat(venueEntity.getCapacity()).isEqualTo(2500);
+        verify(venueRepository).save(venueEntity);
+    }
+
+    @Test
+    @DisplayName("updateVenue: Mekan bulunamazsa VENUE_NOT_FOUND fırlatılır")
+    void updateVenue_WhenVenueNotFound_ShouldThrowBaseException() {
+        VenueUpdateRequestDto updateDto = VenueUpdateRequestDto.builder()
+                .name("Updated Venue")
+                .city("Ankara")
+                .address("Kızılay")
+                .build();
+
+        given(venueRepository.findById(venueId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> venueService.updateVenue(venueId, updateDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.VENUE_NOT_FOUND));
+
+        verify(venueRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateVenue: Admin başka bir global mekanın adresine güncellemeye çalışırsa DATA_INTEGRITY_VIOLATION fırlatılır")
+    void updateVenue_WhenAdminDuplicateGlobalVenue_ShouldThrowBaseException() {
+        VenueUpdateRequestDto updateDto = VenueUpdateRequestDto.builder()
+                .name("Duplicate Global Venue")
+                .city("Istanbul")
+                .address("Existing Global Address")
+                .build();
+
+        given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+        given(securityService.getAuthenticatedUser()).willReturn(adminUser);
+        given(userRepository.findByRole(Role.ADMIN)).willReturn(List.of(adminUser));
+        given(venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(
+                eq("Istanbul"), eq("Existing Global Address"), any(), eq(venueId))).willReturn(true);
+
+        assertThatThrownBy(() -> venueService.updateVenue(venueId, updateDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.DATA_INTEGRITY_VIOLATION));
+
+        verify(venueRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("updateVenue: Organizatör kendi mekanını başka bir mekanının adresine güncellemeye çalışırsa DATA_INTEGRITY_VIOLATION fırlatılır")
+    void updateVenue_WhenOrganizerDuplicateOwnVenue_ShouldThrowBaseException() {
+        VenueUpdateRequestDto updateDto = VenueUpdateRequestDto.builder()
+                .name("Duplicate Own Venue")
+                .city("Istanbul")
+                .address("Existing Org Address")
+                .build();
+
+        given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+        given(securityService.getAuthenticatedUser()).willReturn(organizerUser);
+        given(userRepository.findByRole(Role.ADMIN)).willReturn(List.of(adminUser));
+        given(venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(
+                eq("Istanbul"), eq("Existing Org Address"), any(), eq(venueId))).willReturn(false);
+        given(venueRepository.existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByAndIdNot(
+                eq("Istanbul"), eq("Existing Org Address"), eq(organizerUser.getEmail()), eq(venueId))).willReturn(true);
+
+        assertThatThrownBy(() -> venueService.updateVenue(venueId, updateDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.DATA_INTEGRITY_VIOLATION));
+
+        verify(venueRepository, never()).save(any());
     }
 }

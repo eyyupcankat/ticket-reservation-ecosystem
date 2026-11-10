@@ -14,6 +14,7 @@ import com.eyyupcankat.ticketreservation.common.security.service.SecurityService
 import com.eyyupcankat.ticketreservation.event.controller.EventController;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
 import com.eyyupcankat.ticketreservation.seat.controller.SeatController;
@@ -31,6 +32,8 @@ import com.eyyupcankat.ticketreservation.ticket.service.TicketService;
 import com.eyyupcankat.ticketreservation.user.controller.UserController;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.service.UserService;
 import com.eyyupcankat.ticketreservation.venue.controller.VenueController;
@@ -39,6 +42,7 @@ import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueSeatMapResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.service.VenueSeatMapService;
 import com.eyyupcankat.ticketreservation.venue.service.VenueService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -613,5 +617,287 @@ class SecurityRbacTest {
                 mockMvc.perform(patch("/api/v1/events/{id}/verify", eventId))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.payload.isVerified", is(true)));
+        }
+
+        // ═════════════════════════════════════════════════════════════════════════════
+        // Aşama 3.7: Kaynak Güncellemeleri ve Sahiplik Güvencesi (Resource Mutations)
+        // ═════════════════════════════════════════════════════════════════════════════
+
+        // ─── PUT /api/v1/users/{id} ──────────────────────────────────────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Anonim kullanıcı PUT /api/v1/users/{id} ile profil güncelleyemez")
+        void anonymousUser_UpdateUser_ShouldReturn401() throws Exception {
+                UUID userId = UUID.randomUUID();
+                UserUpdateRequestDto dto = UserUpdateRequestDto.builder().name("New Name").build();
+
+                mockMvc.perform(put("/api/v1/users/{id}", userId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @WithMockUser(username = "other@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER başkasının profilini güncelleyemez (@securityService.isAccountOwner false)")
+        void userRole_UpdateUser_WhenNotAccountOwner_ShouldReturn403() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                given(securityService.isAccountOwner(targetUserId)).willReturn(false);
+
+                UserUpdateRequestDto dto = UserUpdateRequestDto.builder().name("Hacked Name").build();
+
+                mockMvc.perform(put("/api/v1/users/{id}", targetUserId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "owner@example.com", roles = { "USER" })
+        @DisplayName("200 OK: USER kendi profilini güncelleyebilir (@securityService.isAccountOwner true)")
+        void userRole_UpdateUser_WhenAccountOwner_ShouldReturn200() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                given(securityService.isAccountOwner(targetUserId)).willReturn(true);
+
+                UserUpdateRequestDto dto = UserUpdateRequestDto.builder().name("Updated Name").build();
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(targetUserId)
+                                .name("Updated Name")
+                                .email("owner@example.com")
+                                .role(Role.USER)
+                                .build();
+                given(userService.updateUser(eq(targetUserId), any())).willReturn(responseDto);
+
+                mockMvc.perform(put("/api/v1/users/{id}", targetUserId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.name", is("Updated Name")));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN herkesin profilini güncelleyebilir")
+        void adminRole_UpdateUser_ShouldReturn200() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                given(securityService.isAccountOwner(targetUserId)).willReturn(true);
+
+                UserUpdateRequestDto dto = UserUpdateRequestDto.builder().name("Admin Override").build();
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(targetUserId)
+                                .name("Admin Override")
+                                .email("user@example.com")
+                                .role(Role.USER)
+                                .build();
+                given(userService.updateUser(eq(targetUserId), any())).willReturn(responseDto);
+
+                mockMvc.perform(put("/api/v1/users/{id}", targetUserId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.name", is("Admin Override")));
+        }
+
+        // ─── PATCH /api/v1/users/{id}/role ──────────────────────────────────────────
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü PATCH /api/v1/users/{id}/role ile rol değiştiremez")
+        void userRole_UpdateUserRole_ShouldReturn403() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                UserRoleUpdateRequestDto dto = UserRoleUpdateRequestDto.builder().role(Role.ADMIN).build();
+
+                mockMvc.perform(patch("/api/v1/users/{id}/role", targetUserId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN PATCH /api/v1/users/{id}/role ile kullanıcının rolünü güncelleyebilir")
+        void adminRole_UpdateUserRole_ShouldReturn200() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                UserRoleUpdateRequestDto dto = UserRoleUpdateRequestDto.builder().role(Role.ORGANIZER).build();
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(targetUserId)
+                                .email("user@example.com")
+                                .role(Role.ORGANIZER)
+                                .build();
+
+                given(userService.updateUserRole(eq(targetUserId), any())).willReturn(responseDto);
+
+                mockMvc.perform(patch("/api/v1/users/{id}/role", targetUserId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.role", is("ORGANIZER")));
+        }
+
+        // ─── PATCH /api/v1/users/{id}/suspend ───────────────────────────────────────
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü PATCH /api/v1/users/{id}/suspend ile hesap donduramaz")
+        void userRole_SuspendUser_ShouldReturn403() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+
+                mockMvc.perform(patch("/api/v1/users/{id}/suspend", targetUserId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN PATCH /api/v1/users/{id}/suspend ile hesabı askıya alabilir")
+        void adminRole_SuspendUser_ShouldReturn200() throws Exception {
+                UUID targetUserId = UUID.randomUUID();
+                UserResponseDto responseDto = UserResponseDto.builder()
+                                .id(targetUserId)
+                                .email("user@example.com")
+                                .isSuspended(true)
+                                .build();
+
+                given(userService.suspendUser(eq(targetUserId), eq(true))).willReturn(responseDto);
+
+                mockMvc.perform(patch("/api/v1/users/{id}/suspend", targetUserId)
+                                .param("suspended", "true"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.isSuspended", is(true)));
+        }
+
+        // ─── PUT /api/v1/events/{id} ─────────────────────────────────────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Anonim kullanıcı PUT /api/v1/events/{id} ile etkinlik güncelleyemez")
+        void anonymousUser_UpdateEvent_ShouldReturn401() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
+                                .name("Concert")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(UUID.randomUUID())
+                                .build();
+
+                mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer2@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: Etkinliğin sahibi olmayan organizatör etkinliği güncelleyemez")
+        void organizerRole_UpdateEvent_WhenNotOwner_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
+                EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
+                                .name("Updated Concert")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(UUID.randomUUID())
+                                .build();
+
+                mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer1@example.com", roles = { "ORGANIZER" })
+        @DisplayName("200 OK: Etkinliğin sahibi olan organizatör etkinliği güncelleyebilir")
+        void organizerRole_UpdateEvent_WhenOwner_ShouldReturn200() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(true);
+
+                EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
+                                .name("Updated Concert")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(UUID.randomUUID())
+                                .build();
+
+                EventResponseDto responseDto = EventResponseDto.builder()
+                                .id(eventId)
+                                .name("Updated Concert")
+                                .build();
+                given(eventService.updateEvent(eq(eventId), any())).willReturn(responseDto);
+
+                mockMvc.perform(put("/api/v1/events/{id}", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.name", is("Updated Concert")));
+        }
+
+        // ─── PUT /api/v1/venues/{id} ─────────────────────────────────────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Anonim kullanıcı PUT /api/v1/venues/{id} ile mekan güncelleyemez")
+        void anonymousUser_UpdateVenue_ShouldReturn401() throws Exception {
+                UUID venueId = UUID.randomUUID();
+                VenueUpdateRequestDto dto = VenueUpdateRequestDto.builder()
+                                .name("Updated Venue")
+                                .city("Istanbul")
+                                .address("Address")
+                                .build();
+
+                mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer2@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: Mekanın sahibi olmayan organizatör mekanı güncelleyemez")
+        void organizerRole_UpdateVenue_WhenNotOwner_ShouldReturn403() throws Exception {
+                UUID venueId = UUID.randomUUID();
+                given(securityService.isVenueOwner(venueId)).willReturn(false);
+
+                VenueUpdateRequestDto dto = VenueUpdateRequestDto.builder()
+                                .name("Updated Venue")
+                                .city("Istanbul")
+                                .address("Address")
+                                .build();
+
+                mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer1@example.com", roles = { "ORGANIZER" })
+        @DisplayName("200 OK: Mekanın sahibi olan organizatör mekanı güncelleyebilir")
+        void organizerRole_UpdateVenue_WhenOwner_ShouldReturn200() throws Exception {
+                UUID venueId = UUID.randomUUID();
+                given(securityService.isVenueOwner(venueId)).willReturn(true);
+
+                VenueUpdateRequestDto dto = VenueUpdateRequestDto.builder()
+                                .name("Updated Venue")
+                                .city("Istanbul")
+                                .address("Address")
+                                .capacity(1000)
+                                .build();
+
+                VenueResponseDto responseDto = VenueResponseDto.builder()
+                                .id(venueId)
+                                .name("Updated Venue")
+                                .capacity(1000)
+                                .build();
+                given(venueService.updateVenue(eq(venueId), any())).willReturn(responseDto);
+
+                mockMvc.perform(put("/api/v1/venues/{id}", venueId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.name", is("Updated Venue")));
         }
 }

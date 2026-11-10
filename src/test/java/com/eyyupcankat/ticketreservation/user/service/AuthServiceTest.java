@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -330,6 +331,78 @@ class AuthServiceTest {
                 .isInstanceOf(BaseException.class)
                 .extracting("messageType")
                 .isEqualTo(MessageType.UNAUTHORIZED);
+    }
+
+    @Test
+    @DisplayName("Askıya alınmış kullanıcı giriş yapmaya çalıştığında ACCOUNT_SUSPENDED fırlatılmalı")
+    void shouldThrowAccountSuspendedWhenUserIsSuspendedOnLogin() {
+        String email = "suspended@example.com";
+        AuthLoginRequestDto request = AuthLoginRequestDto.builder()
+                .email(email)
+                .password("Password123!")
+                .build();
+
+        given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .willThrow(new LockedException("User account is locked"));
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BaseException.class)
+                .extracting("messageType")
+                .isEqualTo(MessageType.ACCOUNT_SUSPENDED);
+    }
+
+    @Test
+    @DisplayName("Askıya alınmış kullanıcı veritabanında isSuspended=true ise login ACCOUNT_SUSPENDED fırlatmalı")
+    void shouldThrowAccountSuspendedWhenDbUserIsSuspended() {
+        String email = "suspended@example.com";
+        AuthLoginRequestDto request = AuthLoginRequestDto.builder()
+                .email(email)
+                .password("Password123!")
+                .build();
+
+        Authentication auth = mock(Authentication.class);
+        given(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class))).willReturn(auth);
+
+        User user = User.builder()
+                .email(email)
+                .role(Role.USER)
+                .isSuspended(true)
+                .build();
+        user.setId(UUID.randomUUID());
+
+        given(userRepository.findByEmailIgnoreCase(email)).willReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.login(request))
+                .isInstanceOf(BaseException.class)
+                .extracting("messageType")
+                .isEqualTo(MessageType.ACCOUNT_SUSPENDED);
+    }
+
+    @Test
+    @DisplayName("Askıya alınmış kullanıcı refresh token ile yeni token almaya çalışırsa ACCOUNT_SUSPENDED fırlatılmalı")
+    void shouldThrowAccountSuspendedWhenUserIsSuspendedOnRefreshToken() {
+        String email = "suspended@example.com";
+        String token = "validRefreshToken";
+        RefreshTokenRequestDto request = RefreshTokenRequestDto.builder()
+                .refreshToken(token)
+                .build();
+
+        doNothing().when(jwtTokenProvider).validateRefreshTokenOrThrow(token);
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+
+        User user = User.builder()
+                .email(email)
+                .role(Role.USER)
+                .isSuspended(true)
+                .build();
+        user.setId(UUID.randomUUID());
+
+        given(userRepository.findByEmailIgnoreCase(email)).willReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.refreshToken(request))
+                .isInstanceOf(BaseException.class)
+                .extracting("messageType")
+                .isEqualTo(MessageType.ACCOUNT_SUSPENDED);
     }
 }
 

@@ -124,5 +124,29 @@ class CustomUserDetailsServiceTest {
 
         verify(userRepository).findByEmailIgnoreCase(email);
     }
+
+    @Test
+    @DisplayName("Kullanıcı hesabı askıya alınmışsa (isSuspended=true) accountLocked ve disabled olarak yüklenmeli")
+    void shouldLoadSuspendedUserAsLockedAndDisabled() {
+        String email = "suspended@example.com";
+        User user = User.builder()
+                .email(email)
+                .password("$2a$12$hashedPasswordExample")
+                .role(Role.USER)
+                .isVerified(true)
+                .isSuspended(true)
+                .build();
+        user.setId(UUID.randomUUID());
+
+        given(userRepository.findByEmailIgnoreCase(email)).willReturn(Optional.of(user));
+
+        UserDetails userDetails = userDetailsService.loadUserByUsername(email);
+
+        assertThat(userDetails).isNotNull();
+        assertThat(userDetails.isAccountNonLocked()).isFalse();
+        assertThat(userDetails.isEnabled()).isFalse();
+
+        verify(userRepository).findByEmailIgnoreCase(email);
+    }
 }
 

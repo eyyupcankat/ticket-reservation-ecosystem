@@ -4,6 +4,8 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.mapper.UserMapper;
@@ -300,6 +302,133 @@ class UserServiceTest {
 
         // WHEN + THEN
         assertThatThrownBy(() -> userService.verifyUser(userId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.USER_NOT_FOUND));
+
+        verify(userRepository, never()).save(any());
+    }
+
+    // ─── updateUser ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("updateUser: Mevcut kullanıcı profil bilgileri başarıyla güncellenir")
+    void updateUser_WhenUserExists_ShouldUpdateAndReturnDto() {
+        UserUpdateRequestDto updateDto = UserUpdateRequestDto.builder()
+                .name("Updated Name")
+                .phoneNumber("+905559876543")
+                .build();
+
+        UserResponseDto responseDto = UserResponseDto.builder()
+                .id(userId)
+                .email(userEntity.getEmail())
+                .name("Updated Name")
+                .phoneNumber("+905559876543")
+                .role(userEntity.getRole())
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(userRepository.save(userEntity)).willReturn(userEntity);
+        given(userMapper.toResponseDto(userEntity)).willReturn(responseDto);
+
+        UserResponseDto result = userService.updateUser(userId, updateDto);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getName()).isEqualTo("Updated Name");
+        verify(userMapper).updateEntityFromDto(updateDto, userEntity);
+        verify(userRepository).save(userEntity);
+    }
+
+    @Test
+    @DisplayName("updateUser: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır")
+    void updateUser_WhenUserNotFound_ShouldThrowBaseException() {
+        UserUpdateRequestDto updateDto = UserUpdateRequestDto.builder()
+                .name("Updated Name")
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateUser(userId, updateDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.USER_NOT_FOUND));
+
+        verify(userRepository, never()).save(any());
+    }
+
+    // ─── updateUserRole ─────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("updateUserRole: Kullanıcının rolü başarıyla değiştirilir")
+    void updateUserRole_WhenUserExists_ShouldUpdateRoleAndReturnDto() {
+        UserRoleUpdateRequestDto roleDto = UserRoleUpdateRequestDto.builder()
+                .role(Role.ORGANIZER)
+                .build();
+
+        UserResponseDto responseDto = UserResponseDto.builder()
+                .id(userId)
+                .email(userEntity.getEmail())
+                .role(Role.ORGANIZER)
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(userRepository.save(userEntity)).willReturn(userEntity);
+        given(userMapper.toResponseDto(userEntity)).willReturn(responseDto);
+
+        UserResponseDto result = userService.updateUserRole(userId, roleDto);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getRole()).isEqualTo(Role.ORGANIZER);
+        assertThat(userEntity.getRole()).isEqualTo(Role.ORGANIZER);
+        verify(userRepository).save(userEntity);
+    }
+
+    @Test
+    @DisplayName("updateUserRole: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır")
+    void updateUserRole_WhenUserNotFound_ShouldThrowBaseException() {
+        UserRoleUpdateRequestDto roleDto = UserRoleUpdateRequestDto.builder()
+                .role(Role.ADMIN)
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.updateUserRole(userId, roleDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.USER_NOT_FOUND));
+
+        verify(userRepository, never()).save(any());
+    }
+
+    // ─── suspendUser ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("suspendUser: Kullanıcı hesabı başarıyla askıya alınır")
+    void suspendUser_WhenUserExists_ShouldUpdateSuspensionAndReturnDto() {
+        UserResponseDto responseDto = UserResponseDto.builder()
+                .id(userId)
+                .email(userEntity.getEmail())
+                .isSuspended(true)
+                .build();
+
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(userRepository.save(userEntity)).willReturn(userEntity);
+        given(userMapper.toResponseDto(userEntity)).willReturn(responseDto);
+
+        UserResponseDto result = userService.suspendUser(userId, true);
+
+        assertThat(result).isNotNull();
+        assertThat(result.isSuspended()).isTrue();
+        assertThat(userEntity.isSuspended()).isTrue();
+        verify(userRepository).save(userEntity);
+    }
+
+    @Test
+    @DisplayName("suspendUser: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır")
+    void suspendUser_WhenUserNotFound_ShouldThrowBaseException() {
+        given(userRepository.findById(userId)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.suspendUser(userId, true))
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.USER_NOT_FOUND));

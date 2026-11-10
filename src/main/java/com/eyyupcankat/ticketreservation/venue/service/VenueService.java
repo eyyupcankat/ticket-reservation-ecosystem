@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.venue.service;
 
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -69,5 +70,16 @@ public interface VenueService {
      * @param id silinecek mekanın UUID'si
      */
     void deleteVenue(UUID id);
+
+    /**
+     * Mekan bilgilerini günceller (isim, şehir, açık adres, kapasite).
+     * İş Kuralı: Mekan bulunamazsa VENUE_NOT_FOUND fırlatılır.
+     * İş Kuralı: Şehir ve adres güncellenirken çok katmanlı tekillik (uniqueness scoping) denetlenir.
+     *
+     * @param id         güncellenecek mekan UUID
+     * @param requestDto güncellenecek mekan alanları
+     * @return güncellenmiş mekan yanıt DTO'su
+     */
+    VenueResponseDto updateVenue(UUID id, VenueUpdateRequestDto requestDto);
 }
 

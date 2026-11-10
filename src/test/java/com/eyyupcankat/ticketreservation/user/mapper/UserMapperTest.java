@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.user.mapper;
 
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import org.junit.jupiter.api.DisplayName;
@@ -76,6 +77,31 @@ class UserMapperTest {
 
         assertThat(dtoList).hasSize(1);
         assertThat(dtoList.get(0).getEmail()).isEqualTo("user1@example.com");
+    }
+
+    @Test
+    @DisplayName("updateEntityFromDto should update name and phoneNumber while preserving password and role")
+    void updateEntityFromDto_ShouldUpdateFields() {
+        User entity = User.builder()
+                .email("user@example.com")
+                .password("secret123")
+                .role(Role.USER)
+                .name("Old Name")
+                .phoneNumber("+905550000000")
+                .build();
+
+        UserUpdateRequestDto dto = UserUpdateRequestDto.builder()
+                .name("New Name")
+                .phoneNumber("+905551112233")
+                .build();
+
+        userMapper.updateEntityFromDto(dto, entity);
+
+        assertThat(entity.getName()).isEqualTo("New Name");
+        assertThat(entity.getPhoneNumber()).isEqualTo("+905551112233");
+        assertThat(entity.getEmail()).isEqualTo("user@example.com");
+        assertThat(entity.getPassword()).isEqualTo("secret123");
+        assertThat(entity.getRole()).isEqualTo(Role.USER);
     }
 
     @Test

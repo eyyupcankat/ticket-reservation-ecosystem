@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.common.security.jwt;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -81,6 +82,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // SecurityContext henüz bu thread için doldurulmamışsa kullanıcıyı yükle
                 if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(email);
+                    if (!userDetails.isAccountNonLocked() || !userDetails.isEnabled()) {
+                        log.warn("Access rejected: Account is suspended for email [{}]", email);
+                        throw new BaseException(MessageType.ACCOUNT_SUSPENDED);
+                    }
 
                     UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
                             userDetails,

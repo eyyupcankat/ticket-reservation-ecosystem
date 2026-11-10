@@ -39,7 +39,21 @@ public class User extends BaseEntity {
     @Column(name = "role", nullable = false)
     private Role role;
 
+    @Column(name = "name")
+    private String name;
+
+    @Column(name = "phone_number")
+    private String phoneNumber;
+
     @Builder.Default
     @Column(name = "is_verified", nullable = false)
     private boolean isVerified = false;
+
+    /**
+     * Hesabın sistem yöneticisi (ADMIN) tarafından askıya alınıp alınmadığını belirtir.
+     * {@code true} ise kullanıcının oturum açması ve korumalı kaynaklara erişimi engellenir.
+     */
+    @Builder.Default
+    @Column(name = "is_suspended", nullable = false)
+    private boolean isSuspended = false;
 }

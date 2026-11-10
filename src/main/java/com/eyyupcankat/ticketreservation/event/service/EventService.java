@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.event.service;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -79,5 +80,18 @@ public interface EventService {
      * @return güncellenmiş etkinlik yanıt DTO'su
      */
     EventResponseDto verifyEvent(UUID id);
+
+    /**
+     * Etkinlik bilgilerini günceller (isim, tarih, dinamik detaylar, mekan).
+     * İş Kuralı: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır.
+     * İş Kuralı: CANCELLED durumundaki etkinlik güncellenemez (EVENT_ALREADY_CANCELLED).
+     * İş Kuralı: Yeni etkinlik tarihi geçmişte olamaz (EVENT_DATE_IN_PAST).
+     * İş Kuralı: Belirtilen mekan veritabanında mevcut olmalıdır (VENUE_NOT_FOUND).
+     *
+     * @param id         güncellenecek etkinlik UUID
+     * @param requestDto güncellenecek etkinlik alanları
+     * @return güncellenmiş etkinlik yanıt DTO'su
+     */
+    EventResponseDto updateEvent(UUID id, EventUpdateRequestDto requestDto);
 }
 

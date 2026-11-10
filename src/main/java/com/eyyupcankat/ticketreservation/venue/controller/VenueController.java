@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.venue.controller;
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueCreateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.dto.VenueResponseDto;
+import com.eyyupcankat.ticketreservation.venue.dto.VenueUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.venue.service.VenueService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -92,5 +94,21 @@ public class VenueController {
     @PreAuthorize("hasRole('ADMIN') or @securityService.isVenueOwner(#id)")
     public void deleteVenue(@PathVariable UUID id) {
         venueService.deleteVenue(id);
+    }
+
+    /**
+     * PUT /api/v1/venues/{id} → Mekan bilgilerini günceller.
+     * Yalnızca mekanı oluşturan sahip veya sistem yöneticisi (ADMIN) güncelleyebilir.
+     *
+     * @param id         güncellenecek mekan UUID
+     * @param requestDto güncellenecek mekan verileri
+     * @return güncellenmiş mekan yanıt DTO'su
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("@securityService.isVenueOwner(#id)")
+    public VenueResponseDto updateVenue(
+            @PathVariable UUID id,
+            @Valid @RequestBody VenueUpdateRequestDto requestDto) {
+        return venueService.updateVenue(id, requestDto);
     }
 }

@@ -17,6 +17,7 @@ public enum MessageType {
     AUTHENTICATION_ROLE_NOT_FOUND("1009", "User identity does not contain an assigned valid role.",
             HttpStatus.FORBIDDEN),
     INVALID_REFRESH_TOKEN("1010", "Invalid, expired, or malformed refresh token: %s", HttpStatus.UNAUTHORIZED),
+    ACCOUNT_SUSPENDED("1011", "Account has been suspended. Please contact customer support.", HttpStatus.FORBIDDEN),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),

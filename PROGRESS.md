@@ -172,8 +172,8 @@ com.eyyupcankat.ticketreservation
 - [ ] **AOP Tabanlı Idempotency:** Ödeme (`/purchase`) ve iade (`/refund`) uçlarında çift tıklama ve ağ kesintisi kaynaklı mükerrer bilet/çekim riskleri `@Idempotent` + Redis ile tamamen önlenecek.
 - [ ] **Transactional Outbox & Dual-Write Güvenliği:** DB commit olup Kafka çöktüğünde mesaj kaybını önlemek için doğrudan Kafka çağrısı yerine Outbox tablosu + Scheduler Poller mimarisi uygulanacak.
 - [x] **Toplu Koltuk Üretimi (Batch Insert):** 50.000 koltuk JPA ile tek tek `save()` edilmeyecek; `JdbcTemplate.batchUpdate()` ile optimize SQL batch'i olarak basılacak.
-- [ ] **JPA Auditing (Email Bazlı):** Kayıtların kim tarafından oluşturulduğu/değiştirildiği `AuditorAware<String>` ile kullanıcı emaili olarak tutulacak.
-- [ ] **Soft Delete Politikası:** Silme işlemlerinde FK bütünlüğünü korumak adına `@SQLDelete` ve `@SQLRestriction` ile mantıksal silme uygulanacak.
+- [x] **JPA Auditing (Email Bazlı):** Kayıtların kim tarafından oluşturulduğu/değiştirildiği `AuditorAware<String>` ile kullanıcı emaili olarak tutulacak.
+- [x] **Soft Delete Politikası:** Silme işlemlerinde FK bütünlüğünü korumak adına `@SQLDelete` ve `@SQLRestriction` ile mantıksal silme uygulanacak.
 
 ---
 
@@ -209,7 +209,7 @@ com.eyyupcankat.ticketreservation
 * [x] **3.4 Doğrulama (Verify) Akışları (ve İş Kuralı Testleri):** Admin'in organizatör ve etkinlik onaylama (`is_verified`) mantığının kodlanıp onaylı/onaysız filtreleme testlerinin yapılması.
 * [x] **3.5 JPA Auditing (`AuditorAware` & SecurityContext Entegrasyonu):** `AuditorAwareImpl` ile aktif kullanıcının e-postasının `@CreatedBy` ve `@LastModifiedBy` alanlarına otomatik yazılması; anonim isteklerde "anonymous", dahili sistemde "system" kimlik ayrımı, bozuk oturumlarda fail-secure istisna fırlatma ve kapsamlı TDD testleri.
 * [x] **3.6 CORS ve Web Güvenlik Başlıkları:** Dinamik `CorsConfigurationSource` (allowed/exposed headers, origins, pre-flight), filtre zincirinde `CorsFilter` önceliği ve Web Security Headers (`CSP`, `HSTS`, `Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) yapılandırması ve WebMvcTest doğrulaması.
-* [ ] **3.7 Kaynak Güncellemeleri, Sahiplik Güvencesi ve Hesap Yönetimi:** `PUT /api/v1/users/{id}`, `PATCH /api/v1/users/{id}/role`, `PATCH /api/v1/users/{id}/suspend`, `PUT /api/v1/events/{id}` ve `PUT /api/v1/venues/{id}` uçlarının SpEL sahiplik denetimleri (`isAccountOwner`, `isVenueOwner`, `isEventOrganizer`) ve RBAC kurallarıyla yazılması ve testleri.
+* [x] **3.7 Kaynak Güncellemeleri, Sahiplik Güvencesi ve Hesap Yönetimi:** `PUT /api/v1/users/{id}`, `PATCH /api/v1/users/{id}/role`, `PATCH /api/v1/users/{id}/suspend`, `PUT /api/v1/events/{id}` ve `PUT /api/v1/venues/{id}` uçlarının SpEL sahiplik denetimleri (`isAccountOwner`, `isVenueOwner`, `isEventOrganizer`) ve RBAC kurallarıyla yazılması ve testleri.
 
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
 * [ ] **4.1 State Pattern ve Statü Geçiş Uçları (ve Durum Geçiş Testleri):** Koltuk (`AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`) ve Etkinlik (`DRAFT`, `PUBLISHED`, `CANCELLED`) durum geçişlerinin State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması; `PATCH /api/v1/events/{id}/status` ve `PATCH /api/v1/seats/{id}/status` saf REST statü uçlarının açılması.

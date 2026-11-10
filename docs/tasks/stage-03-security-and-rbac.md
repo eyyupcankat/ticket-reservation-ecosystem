@@ -259,29 +259,29 @@ Bu aşamada:
 ---
 
 ### Görev 3.7: Kaynak Güncellemeleri, Sahiplik Güvencesi ve Hesap Yönetimi (Resource Mutations & Account Management)
-- [ ] 1. Kullanıcı Profil Güncelleme (`PUT /api/v1/users/{id}`):
+- [x] 1. Kullanıcı Profil Güncelleme (`PUT /api/v1/users/{id}`):
   - `@PreAuthorize("@securityService.isAccountOwner(#id)")` yetki denetimi (Kullanıcı yalnızca kendisini, Admin herkesi güncelleyebilir).
   - `UserUpdateRequestDto` (`name`, `phoneNumber` vb. tanımlanacak; `role` ve `isVerified` kesinlikle içermez - Mass Assignment koruması).
   - `UserService.updateUser(UUID id, UserUpdateRequestDto requestDto)` implementasyonu ve MapStruct entegrasyonu.
-- [ ] 2. Admin Kullanıcı Rolü Değiştirme (`PATCH /api/v1/users/{id}/role`):
+- [x] 2. Admin Kullanıcı Rolü Değiştirme (`PATCH /api/v1/users/{id}/role`):
   - `@PreAuthorize("hasRole('ADMIN')")` yetki denetimi.
   - `UserRoleUpdateRequestDto` (`@NotNull Role role`) ile kullanıcının rolünün (`USER` <-> `ORGANIZER` <-> `ADMIN`) güncellenmesi.
   - `UserService.updateUserRole(UUID id, UserRoleUpdateRequestDto requestDto)` implementasyonu.
-- [ ] 3. Hesap Dondurma / Askıya Alma (`PATCH /api/v1/users/{id}/suspend`):
+- [x] 3. Hesap Dondurma / Askıya Alma (`PATCH /api/v1/users/{id}/suspend`):
   - `@PreAuthorize("hasRole('ADMIN')")` yetki denetimi.
   - `User` entity'sine `boolean isSuspended = false` alanının eklenmesi ve Spring Security `UserDetails.isAccountNonLocked()` / `isEnabled()` ile bağlanması.
   - `MessageType.ACCOUNT_SUSPENDED(1011, "Account has been suspended. Please contact customer support.", HttpStatus.FORBIDDEN)` tanımı.
   - `CustomUserDetailsService` ve login akışında askıya alınmış hesapların engellenmesi.
-- [ ] 4. Etkinlik Bilgileri Güncelleme (`PUT /api/v1/events/{id}`):
+- [x] 4. Etkinlik Bilgileri Güncelleme (`PUT /api/v1/events/{id}`):
   - `@PreAuthorize("@securityService.isEventOrganizer(#id)")` yetki denetimi (Etkinliği yalnızca sahibi olan organizatör veya Admin güncelleyebilir).
   - `EventUpdateRequestDto` (`name`, `date`, `eventDetails`, `venueId`) validasyonları.
   - `EventService.updateEvent(UUID id, EventUpdateRequestDto requestDto)` implementasyonu.
-- [ ] 5. Mekan Bilgileri Güncelleme (`PUT /api/v1/venues/{id}`):
+- [x] 5. Mekan Bilgileri Güncelleme (`PUT /api/v1/venues/{id}`):
   - `@PreAuthorize("@securityService.isVenueOwner(#id)")` yetki denetimi (Mekanı oluşturan veya Admin güncelleyebilir).
   - `VenueUpdateRequestDto` (`name`, `city`, `address`, `capacity`) validasyonları.
   - Şehir ve adres değişikliğinde 3.3.1'deki çok katmanlı tekillik (uniqueness scoping) kurallarının işletilmesi.
   - `VenueService.updateVenue(UUID id, VenueUpdateRequestDto requestDto)` implementasyonu.
-- [ ] 6. **TDD / Birim, Slice ve RBAC Testleri:**
+- [x] 6. **TDD / Birim, Slice ve RBAC Testleri:**
   - Sahiplik ihlallerinde 403 Forbidden (`SecurityRbacTest`).
   - `UserServiceTest`, `EventServiceTest`, `VenueServiceTest` servis katmanı güncelleme birim testleri.
   - `UserControllerTest`, `EventControllerTest`, `VenueControllerTest` MockMvc slice testleri.

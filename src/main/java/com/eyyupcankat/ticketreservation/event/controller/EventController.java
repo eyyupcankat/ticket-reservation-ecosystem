@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
 import jakarta.validation.Valid;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -128,5 +130,21 @@ public class EventController {
     @PreAuthorize("hasRole('ADMIN')")
     public EventResponseDto verifyEvent(@PathVariable UUID id) {
         return eventService.verifyEvent(id);
+    }
+
+    /**
+     * PUT /api/v1/events/{id} → Etkinlik bilgilerini günceller.
+     * Yalnızca etkinliği oluşturan organizatör veya sistem yöneticisi (ADMIN) güncelleyebilir.
+     *
+     * @param id         güncellenecek etkinlik UUID
+     * @param requestDto güncellenecek etkinlik bilgileri
+     * @return güncellenmiş etkinlik yanıt DTO'su
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("@securityService.isEventOrganizer(#id)")
+    public EventResponseDto updateEvent(
+            @PathVariable UUID id,
+            @Valid @RequestBody EventUpdateRequestDto requestDto) {
+        return eventService.updateEvent(id, requestDto);
     }
 }

@@ -29,6 +29,10 @@ public interface VenueRepository extends JpaRepository<Venue, UUID>, JpaSpecific
 
     boolean existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByIn(String city, String address, Collection<String> createdByList);
 
+    boolean existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByInAndIdNot(String city, String address, Collection<String> createdByList, UUID id);
+
+    boolean existsByCityIgnoreCaseAndAddressIgnoreCaseAndCreatedByAndIdNot(String city, String address, String createdBy, UUID id);
+
     Page<Venue> findByCityIgnoreCase(String city, Pageable pageable);
 
     Page<Venue> findByNameContainingIgnoreCase(String name, Pageable pageable);

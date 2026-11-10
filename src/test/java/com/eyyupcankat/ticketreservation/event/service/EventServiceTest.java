@@ -5,6 +5,7 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.mapper.EventMapper;
@@ -426,5 +427,126 @@ class EventServiceTest {
                 verify(userRepository).findById(organizerId);
                 verify(venueRepository).findById(venueId);
                 verify(eventRepository).save(eventEntity);
+        }
+
+        // ─── updateEvent ────────────────────────────────────────────────────────────
+
+        @Test
+        @DisplayName("updateEvent: Geçerli bilgilerle etkinlik başarıyla güncellenir")
+        void updateEvent_WhenValidRequest_ShouldUpdateAndReturnDto() {
+                UUID newVenueId = UUID.randomUUID();
+                Venue newVenue = Venue.builder()
+                                .name("New Venue")
+                                .city("İzmir")
+                                .address("Kordon")
+                                .build();
+                newVenue.setId(newVenueId);
+
+                EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
+                                .name("Updated Rock Festival")
+                                .date(LocalDateTime.now().plusDays(10))
+                                .eventDetails("{\"artist\":\"Scorpions\"}")
+                                .venueId(newVenueId)
+                                .build();
+
+                EventResponseDto updatedResponseDto = EventResponseDto.builder()
+                                .id(eventId)
+                                .name("Updated Rock Festival")
+                                .date(updateDto.getDate())
+                                .venueName("New Venue")
+                                .venueAddress("Kordon")
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(venueRepository.findById(newVenueId)).willReturn(Optional.of(newVenue));
+                given(eventRepository.save(eventEntity)).willReturn(eventEntity);
+                given(eventMapper.toResponseDto(eventEntity)).willReturn(updatedResponseDto);
+
+                EventResponseDto result = eventService.updateEvent(eventId, updateDto);
+
+                assertThat(result).isNotNull();
+                assertThat(result.getName()).isEqualTo("Updated Rock Festival");
+                assertThat(eventEntity.getName()).isEqualTo("Updated Rock Festival");
+                assertThat(eventEntity.getVenueName()).isEqualTo("New Venue");
+                verify(eventRepository).save(eventEntity);
+        }
+
+        @Test
+        @DisplayName("updateEvent: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır")
+        void updateEvent_WhenEventNotFound_ShouldThrowBaseException() {
+                EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
+                                .name("Updated Event")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(venueId)
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.empty());
+
+                assertThatThrownBy(() -> eventService.updateEvent(eventId, updateDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_NOT_FOUND));
+
+                verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("updateEvent: CANCELLED etkinlik güncellenemez → EVENT_ALREADY_CANCELLED")
+        void updateEvent_WhenEventCancelled_ShouldThrowBaseException() {
+                eventEntity.setStatus(EventStatus.CANCELLED);
+                EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
+                                .name("Updated Event")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(venueId)
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+                assertThatThrownBy(() -> eventService.updateEvent(eventId, updateDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_ALREADY_CANCELLED));
+
+                verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("updateEvent: Geçmiş tarih verilirse EVENT_DATE_IN_PAST fırlatılır")
+        void updateEvent_WhenDateInPast_ShouldThrowBaseException() {
+                EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
+                                .name("Updated Event")
+                                .date(LocalDateTime.now().minusDays(1))
+                                .venueId(venueId)
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+                assertThatThrownBy(() -> eventService.updateEvent(eventId, updateDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.EVENT_DATE_IN_PAST));
+
+                verify(eventRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("updateEvent: Belirtilen mekan veritabanında yoksa VENUE_NOT_FOUND fırlatılır")
+        void updateEvent_WhenVenueNotFound_ShouldThrowBaseException() {
+                UUID missingVenueId = UUID.randomUUID();
+                EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
+                                .name("Updated Event")
+                                .date(LocalDateTime.now().plusDays(5))
+                                .venueId(missingVenueId)
+                                .build();
+
+                given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(venueRepository.findById(missingVenueId)).willReturn(Optional.empty());
+
+                assertThatThrownBy(() -> eventService.updateEvent(eventId, updateDto))
+                                .isInstanceOf(BaseException.class)
+                                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                                                .isEqualTo(MessageType.VENUE_NOT_FOUND));
+
+                verify(eventRepository, never()).save(any());
         }
 }

@@ -2,6 +2,8 @@ package com.eyyupcankat.ticketreservation.user.service;
 
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
+import com.eyyupcankat.ticketreservation.user.dto.UserUpdateRequestDto;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 
@@ -67,5 +69,35 @@ public interface UserService {
      * @return güncellenmiş kullanıcı yanıt DTO'su
      */
     UserResponseDto verifyUser(UUID id);
+
+    /**
+     * Kullanıcı profil bilgilerini (isim, telefon vb.) günceller.
+     * İş Kuralı: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır.
+     *
+     * @param id         güncellenecek kullanıcı UUID
+     * @param requestDto güncellenecek profil alanları
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    UserResponseDto updateUser(UUID id, UserUpdateRequestDto requestDto);
+
+    /**
+     * Kullanıcının sistemdeki rolünü günceller (Yalnızca Admin).
+     * İş Kuralı: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır.
+     *
+     * @param id         rolü değiştirilecek kullanıcı UUID
+     * @param requestDto yeni rol bilgisi
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    UserResponseDto updateUserRole(UUID id, UserRoleUpdateRequestDto requestDto);
+
+    /**
+     * Kullanıcı hesabını dondurur/askıya alır veya askıyı kaldırır (Yalnızca Admin).
+     * İş Kuralı: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır.
+     *
+     * @param id        durumu değiştirilecek kullanıcı UUID
+     * @param suspended true ise askıya alır, false ise askıyı kaldırır
+     * @return güncellenmiş kullanıcı yanıt DTO'su
+     */
+    UserResponseDto suspendUser(UUID id, boolean suspended);
 }
 

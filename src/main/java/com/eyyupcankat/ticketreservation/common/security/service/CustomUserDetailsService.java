@@ -72,9 +72,9 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .password(user.getPassword())
                 .authorities(Collections.singletonList(authority))
                 .accountExpired(false)
-                .accountLocked(false)
+                .accountLocked(user.isSuspended())
                 .credentialsExpired(false)
-                .disabled(false)
+                .disabled(user.isSuspended())
                 .build();
     }
 }
