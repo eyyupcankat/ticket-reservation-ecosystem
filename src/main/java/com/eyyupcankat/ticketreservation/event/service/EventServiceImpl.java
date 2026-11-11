@@ -74,6 +74,24 @@ public class EventServiceImpl implements EventService {
         Venue venue = venueRepository.findById(requestDto.getVenueId())
                 .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", requestDto.getVenueId().toString()));
 
+        // İş Kuralı 4: Mekan zaman çakışması (Zero-Admin Conflict Engine)
+        boolean hasConflict = eventRepository.existsConflictingEvents(
+                venue.getId(),
+                requestDto.getDate(),
+                requestDto.getEndDate(),
+                null
+        );
+        if (hasConflict) {
+            log.warn("Fail-Secure: Venue conflict detected for venue=[{}] between [{}] and [{}]",
+                    venue.getId(), requestDto.getDate(), requestDto.getEndDate());
+            throw new BaseException(
+                    MessageType.VENUE_ALREADY_BOOKED,
+                    venue.getId().toString(),
+                    requestDto.getDate().toString(),
+                    requestDto.getEndDate().toString()
+            );
+        }
+
         Event event = eventMapper.toEntity(requestDto);
         event.setVenueName(venue.getName());
         event.setVenueAddress(venue.getAddress());
@@ -250,8 +268,27 @@ public class EventServiceImpl implements EventService {
         Venue venue = venueRepository.findById(requestDto.getVenueId())
                 .orElseThrow(() -> new BaseException(MessageType.VENUE_NOT_FOUND, "id", requestDto.getVenueId().toString()));
 
+        // İş Kuralı: Mekan zaman çakışması (Zero-Admin Conflict Engine - kendini hariç tutarak)
+        boolean hasConflict = eventRepository.existsConflictingEvents(
+                venue.getId(),
+                requestDto.getDate(),
+                requestDto.getEndDate(),
+                id
+        );
+        if (hasConflict) {
+            log.warn("Fail-Secure: Venue conflict detected on update for event=[{}] at venue=[{}] between [{}] and [{}]",
+                    id, venue.getId(), requestDto.getDate(), requestDto.getEndDate());
+            throw new BaseException(
+                    MessageType.VENUE_ALREADY_BOOKED,
+                    venue.getId().toString(),
+                    requestDto.getDate().toString(),
+                    requestDto.getEndDate().toString()
+            );
+        }
+
         event.setName(requestDto.getName());
         event.setDate(requestDto.getDate());
+        event.setEndDate(requestDto.getEndDate());
         event.setEventDetails(requestDto.getEventDetails());
         event.setVenueId(venue.getId());
         event.setVenueName(venue.getName());

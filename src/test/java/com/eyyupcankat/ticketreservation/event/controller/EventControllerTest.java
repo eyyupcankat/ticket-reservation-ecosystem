@@ -110,6 +110,7 @@ class EventControllerTest {
                 .venueId(UUID.randomUUID())
                 .name("Rock Concert")
                 .date(LocalDateTime.now().plusDays(10))
+                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                 .build();
 
         given(eventService.createEvent(any())).willReturn(eventResponseDto);
@@ -170,6 +171,42 @@ class EventControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message.userId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /events: Bitiş tarihi başlangıçtan önce ise @AssertTrue ile 400 döner")
+    void createEvent_WhenEndDateBeforeStartDate_ShouldReturn400() throws Exception {
+        LocalDateTime start = LocalDateTime.now().plusDays(10);
+        EventCreateRequestDto request = EventCreateRequestDto.builder()
+                .userId(organizerId)
+                .venueId(UUID.randomUUID())
+                .name("Cross-field Validation Event")
+                .date(start)
+                .endDate(start.minusHours(2)) // Bitiş başlangıçtan önce!
+                .build();
+
+        mockMvc.perform(post("/api/v1/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /events: Bitiş tarihi null ise @NotNull ile 400 döner")
+    void createEvent_WithoutEndDate_ShouldReturn400() throws Exception {
+        EventCreateRequestDto request = EventCreateRequestDto.builder()
+                .userId(organizerId)
+                .venueId(UUID.randomUUID())
+                .name("Null EndDate Event")
+                .date(LocalDateTime.now().plusDays(10))
+                .endDate(null)
+                .build();
+
+        mockMvc.perform(post("/api/v1/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message.endDate").exists());
     }
 
     // ─── GET /api/v1/events/{id} ─────────────────────────────────────────────────
@@ -335,6 +372,7 @@ class EventControllerTest {
         EventUpdateRequestDto request = EventUpdateRequestDto.builder()
                 .name("Updated Rock Festival")
                 .date(LocalDateTime.now().plusDays(10))
+                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                 .venueId(venueId)
                 .eventDetails(EventMetadataDto.builder().artists(List.of("Metallica")).build())
                 .build();
@@ -376,9 +414,11 @@ class EventControllerTest {
     @Test
     @DisplayName("PUT /events/{id}: Olmayan etkinlik ile 404 döner")
     void updateEvent_WhenNotFound_ShouldReturn404() throws Exception {
+        LocalDateTime start = LocalDateTime.now().plusDays(10);
         EventUpdateRequestDto request = EventUpdateRequestDto.builder()
                 .name("Updated Rock Festival")
-                .date(LocalDateTime.now().plusDays(10))
+                .date(start)
+                .endDate(start.plusHours(3))
                 .venueId(venueId)
                 .build();
 

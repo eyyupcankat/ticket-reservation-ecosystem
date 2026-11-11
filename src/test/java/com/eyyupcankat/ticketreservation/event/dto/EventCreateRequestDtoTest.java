@@ -26,10 +26,12 @@ class EventCreateRequestDtoTest {
     }
 
     private EventCreateRequestDto.EventCreateRequestDtoBuilder createValidBaseBuilder() {
+        LocalDateTime start = LocalDateTime.now().plusMonths(1);
         return EventCreateRequestDto.builder()
                 .userId(UUID.randomUUID())
                 .name("Summer Music Fest")
-                .date(LocalDateTime.now().plusMonths(1));
+                .date(start)
+                .endDate(start.plusHours(3));
     }
 
     @Test
@@ -69,18 +71,56 @@ class EventCreateRequestDtoTest {
         Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
 
         assertThat(violations).hasSize(1);
+        assertThat(violations.iterator().next().getMessage())
+                .contains("Event name cannot be blank");
     }
 
     @Test
     @DisplayName("Should fail validation when date is in the past")
     void shouldFail_WhenDateIsInPast() {
+        LocalDateTime past = LocalDateTime.now().minusDays(1);
         EventCreateRequestDto dto = createValidBaseBuilder()
                 .venueId(UUID.randomUUID())
-                .date(LocalDateTime.now().minusDays(1))
+                .date(past)
+                .endDate(LocalDateTime.now().plusDays(1))
                 .build();
 
         Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
 
         assertThat(violations).hasSize(1);
+        assertThat(violations.iterator().next().getMessage())
+                .contains("Event date must be in the future");
+    }
+
+    @Test
+    @DisplayName("Should fail validation when endDate is null")
+    void shouldFail_WhenEndDateIsNull() {
+        EventCreateRequestDto dto = createValidBaseBuilder()
+                .venueId(UUID.randomUUID())
+                .endDate(null)
+                .build();
+
+        Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
+
+        assertThat(violations).hasSize(1);
+        assertThat(violations.iterator().next().getMessage())
+                .contains("Event end date is required");
+    }
+
+    @Test
+    @DisplayName("Should fail validation when endDate is before startDate")
+    void shouldFail_WhenEndDateIsBeforeStartDate() {
+        LocalDateTime start = LocalDateTime.now().plusDays(5);
+        EventCreateRequestDto dto = createValidBaseBuilder()
+                .venueId(UUID.randomUUID())
+                .date(start)
+                .endDate(start.minusHours(1))
+                .build();
+
+        Set<ConstraintViolation<EventCreateRequestDto>> violations = validator.validate(dto);
+
+        assertThat(violations).hasSize(1);
+        assertThat(violations.iterator().next().getMessage())
+                .contains("Event end date must be after event start date");
     }
 }

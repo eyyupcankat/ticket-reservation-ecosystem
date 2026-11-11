@@ -336,11 +336,13 @@ class SecurityRbacTest {
         @WithMockUser(username = "user@example.com", roles = { "USER" })
         @DisplayName("403 Forbidden: USER rolü POST /api/v1/events (Organizer/Admin ucu) çağırdığında 403 döner")
         void userRole_CreateEvent_ShouldReturn403() throws Exception {
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventCreateRequestDto dto = EventCreateRequestDto.builder()
                                 .userId(UUID.randomUUID())
                                 .venueId(UUID.randomUUID())
                                 .name("Rock")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .build();
 
                 mockMvc.perform(post("/api/v1/events")
@@ -517,11 +519,13 @@ class SecurityRbacTest {
         @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
         @DisplayName("201 Created: ORGANIZER POST /api/v1/events ile etkinlik oluşturabilir")
         void organizerRole_CreateEvent_ShouldReturn201() throws Exception {
+                LocalDateTime start = LocalDateTime.now().plusDays(10);
                 EventCreateRequestDto dto = EventCreateRequestDto.builder()
                                 .userId(UUID.randomUUID())
                                 .venueId(UUID.randomUUID())
                                 .name("Jazz Festival")
-                                .date(LocalDateTime.now().plusDays(10))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .build();
 
                 EventResponseDto responseDto = EventResponseDto.builder()
@@ -775,9 +779,11 @@ class SecurityRbacTest {
         @DisplayName("401 Unauthorized: Anonim kullanıcı PUT /api/v1/events/{id} ile etkinlik güncelleyemez")
         void anonymousUser_UpdateEvent_ShouldReturn401() throws Exception {
                 UUID eventId = UUID.randomUUID();
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
                                 .name("Concert")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(UUID.randomUUID())
                                 .build();
 
@@ -795,9 +801,11 @@ class SecurityRbacTest {
                 UUID eventId = UUID.randomUUID();
                 given(securityService.isEventOrganizer(eventId)).willReturn(false);
 
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
                                 .name("Updated Concert")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(UUID.randomUUID())
                                 .build();
 
@@ -815,9 +823,11 @@ class SecurityRbacTest {
                 UUID eventId = UUID.randomUUID();
                 given(securityService.isEventOrganizer(eventId)).willReturn(true);
 
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto dto = EventUpdateRequestDto.builder()
                                 .name("Updated Concert")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(UUID.randomUUID())
                                 .build();
 

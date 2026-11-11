@@ -26,6 +26,7 @@ class EventStateTest {
                 .userId(UUID.randomUUID())
                 .name("Rock Festival")
                 .date(LocalDateTime.now().plusDays(20))
+                .endDate(LocalDateTime.now().plusDays(20).plusHours(3))
                 .status(EventStatus.DRAFT)
                 .build();
         event.setId(UUID.randomUUID());

@@ -92,10 +92,10 @@ Bu aşamada:
 ---
 
 ### Görev 4.4: Algoritmik Mekan Çakışma Önleyici (Venue Scheduling Conflict Engine)
-- [ ] 1. **Tarih Aralığı Genişletmesi (Flyway V6 - Part 1):**
+- [x] 1. **Tarih Aralığı Genişletmesi (Flyway V6 - Part 1):**
   - `events` tablosuna `end_date TIMESTAMP NOT NULL` kolonunun eklenmesi (Mevcut kayıtlar için `date + 3 saat` varsayılanı).
   - `Event` entity, `EventCreateRequestDto`, `EventUpdateRequestDto`, `EventResponseDto` alanlarına `endDate` eklenmesi; `@NotNull`, `@Future` ve `endDate.isAfter(date)` çapraz alan (cross-field) validasyonu.
-- [ ] 2. **Matematiksel Çakışma (Interval Overlap) JPQL Sorgusu:**
+- [x] 2. **Matematiksel Çakışma (Interval Overlap) JPQL Sorgusu:**
   - `EventRepository` içine:
     ```java
     @Query("SELECT COUNT(e) > 0 FROM Event e WHERE e.venue.id = :venueId " +
@@ -108,12 +108,11 @@ Bu aşamada:
             @Param("newEndDate") LocalDateTime newEndDate,
             @Param("excludeEventId") UUID excludeEventId);
     ```
-- [ ] 3. **Servis Katmanı Kuralı & Fail-Secure Koruma:**
+- [x] 3. **Servis Katmanı Kuralı & Fail-Secure Koruma:**
   - `EventService.createEvent` ve `EventService.updateEvent` metotlarında:
-    - Eğer mekan global ise (`venue != null` ve `venue.isGlobal == true`):
     - `existsConflictingEvents` çağrılır.
     - Çakışma varsa işlem iptal edilir ve `BaseException(MessageType.VENUE_ALREADY_BOOKED, HttpStatus.CONFLICT)` fırlatılır.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `EventRepositoryConflictTest` (`@DataJpaTest`):
     - Senaryo 1: Tam üst üste binen etkinlikler (Çakışma var $\rightarrow$ true).
     - Senaryo 2: Yeni etkinlik eskisinin içinde başlıyor (Çakışma var $\rightarrow$ true).

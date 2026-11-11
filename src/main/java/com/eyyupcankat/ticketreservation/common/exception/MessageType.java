@@ -54,6 +54,7 @@ public enum MessageType {
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     VENUE_SEAT_MAP_NOT_FOUND("6001", "Seat map for venue id '%s' was not found.", HttpStatus.NOT_FOUND),
+    VENUE_ALREADY_BOOKED("6002", "Venue with id '%s' is already booked between '%s' and '%s'.", HttpStatus.CONFLICT),
 
     // 7xxx - Pricing
     PRICING_STRATEGY_NOT_FOUND("7000", "Pricing strategy '%s' was not found.", HttpStatus.NOT_FOUND),

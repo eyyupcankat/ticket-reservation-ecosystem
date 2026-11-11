@@ -149,6 +149,7 @@ public class DataInitializer implements CommandLineRunner {
                 .venueAddress(savedZorlu.getAddress())
                 .name("Coldplay - Music of the Spheres World Tour")
                 .date(LocalDateTime.now().plusMonths(2))
+                .endDate(LocalDateTime.now().plusMonths(2).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(true)
                 .eventDetails(eventMetadata)

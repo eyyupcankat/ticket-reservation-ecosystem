@@ -65,6 +65,9 @@ public class Event extends BaseEntity {
     @Column(name = "date", nullable = false)
     private LocalDateTime date;
 
+    @Column(name = "end_date", nullable = false)
+    private LocalDateTime endDate;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "event_details", columnDefinition = "jsonb")
     private EventMetadataDto eventDetails;

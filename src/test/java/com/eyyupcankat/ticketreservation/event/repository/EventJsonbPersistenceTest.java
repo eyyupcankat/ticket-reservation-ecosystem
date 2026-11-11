@@ -81,6 +81,7 @@ class EventJsonbPersistenceTest {
                 .venueAddress(venue.getAddress())
                 .name("Heavy Metal Night 2026")
                 .date(LocalDateTime.now().plusMonths(1))
+                .endDate(LocalDateTime.now().plusMonths(1).plusHours(4))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(true)
                 .eventDetails(metadata)
@@ -121,6 +122,7 @@ class EventJsonbPersistenceTest {
                 .venueAddress(venue.getAddress())
                 .name("Acoustic Solo Concert")
                 .date(LocalDateTime.now().plusDays(20))
+                .endDate(LocalDateTime.now().plusDays(20).plusHours(3))
                 .status(EventStatus.DRAFT)
                 .eventDetails(null)
                 .build();
@@ -147,6 +149,7 @@ class EventJsonbPersistenceTest {
                 .venueName(venue.getName())
                 .name("Piano Recital")
                 .date(LocalDateTime.now().plusDays(15))
+                .endDate(LocalDateTime.now().plusDays(15).plusHours(2))
                 .status(EventStatus.PUBLISHED)
                 .eventDetails(partialMetadata)
                 .build();
