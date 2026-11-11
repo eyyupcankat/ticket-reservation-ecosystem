@@ -256,6 +256,42 @@ class TicketServiceTest {
     }
 
     @Test
+    @DisplayName("purchaseTicket: SUSPENDED durumundaki etkinliğe bilet satılamaz → EVENT_NOT_AVAILABLE_FOR_PURCHASE (409)")
+    void purchaseTicket_WhenEventSuspended_ShouldThrowConflictException() {
+        // GIVEN
+        eventEntity.setStatus(EventStatus.SUSPENDED);
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: DRAFT durumundaki etkinliğe bilet satılamaz → EVENT_NOT_AVAILABLE_FOR_PURCHASE (409)")
+    void purchaseTicket_WhenEventDraft_ShouldThrowConflictException() {
+        // GIVEN
+        eventEntity.setStatus(EventStatus.DRAFT);
+        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE));
+
+        verify(ticketRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("purchaseTicket: LOCKED koltuk için SEAT_NOT_ELIGIBLE_FOR_LOCK fırlatılır (Çift Tıklama Senaryosu)")
     void purchaseTicket_WhenSeatIsLocked_ShouldThrowBaseException() {
         // GIVEN: Başkası ödeme ekranında (koltuk LOCKED)

@@ -124,8 +124,8 @@ Bu aşamada:
 ---
 
 ### Görev 4.5: Topluluk Tabanlı Güvenlik & Fraud Bildirim Sistemi (Event Reporting & Auto-Suspension)
-- [ ] 1. **Veritabanı Göçü (Flyway V6 - Part 2):**
-  - `event_reports` tablosunun oluşturulması:
+- [x] 1. **Veritabanı Göçü (Flyway V7 & V8):**
+  - `event_reports` tablosunun oluşturulması ve `is_verified_buyer` kolonu:
     ```sql
     CREATE TABLE event_reports (
         id UUID PRIMARY KEY,
@@ -134,6 +134,7 @@ Bu aşamada:
         reason VARCHAR(50) NOT NULL,
         description TEXT,
         status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+        is_verified_buyer BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMP NOT NULL,
         updated_at TIMESTAMP NOT NULL,
         created_by VARCHAR(255),
@@ -142,39 +143,43 @@ Bu aşamada:
         CONSTRAINT uk_event_reporter UNIQUE (event_id, reporter_id)
     );
     CREATE INDEX idx_event_reports_event_status ON event_reports (event_id, status);
+    CREATE INDEX idx_event_reports_event_status_buyer ON event_reports (event_id, status, is_verified_buyer);
     ```
-- [ ] 2. **Domain Varlıkları:**
+- [x] 2. **Domain Varlıkları:**
   - `report.enums.ReportReason`: `FAKE_EVENT`, `VENUE_MISMATCH`, `ORGANIZER_FRAUD`, `INAPPROPRIATE_CONTENT`, `OTHER`.
   - `report.enums.ReportStatus`: `PENDING`, `AUTO_SUSPENDED`, `DISMISSED`, `ACTIONED`.
   - `report.entity.EventReport` (`extends BaseEntity`).
   - `report.repository.EventReportRepository`:
     - `boolean existsByEventIdAndReporterId(UUID eventId, UUID reporterId)`
     - `long countByEventIdAndStatus(UUID eventId, ReportStatus status)`
-- [ ] 3. **DTO ve Mapper:**
+    - `long countByEventIdAndStatusAndIsVerifiedBuyer(UUID eventId, ReportStatus status, boolean isVerifiedBuyer)`
+- [x] 3. **DTO ve Mapper:**
   - `EventReportCreateRequestDto` (`@NotNull ReportReason reason`, `@Size(max = 1000) String description`).
   - `EventReportResponseDto`.
   - `EventReportMapper` (MapStruct).
-- [ ] 4. **İş Mantığı ve Eşik Denetimi (EventReportService & Auto-Suspension):**
+- [x] 4. **İş Mantığı ve Eşik Denetimi (EventReportService & Auto-Suspension):**
   - `EventReportService.reportEvent(UUID eventId, EventReportCreateRequestDto dto, String userEmail)`:
     - 1. Kullanıcının aynı etkinliği mükerrer şikayet etmesi engellenir (`ALREADY_REPORTED`).
-    - 2. Şikayet `PENDING` statüsüyle kaydedilir.
-    - 3. Etkinliğe ait bekleyen şikayet sayısı sayılır (`countByEventIdAndStatus(eventId, PENDING)`).
-    - 4. **Otomasyon Kuralı:** Eğer `reportCount >= 5` ise:
-      - `EventState.suspend(event, "Otomatik güvenlik eşiği aşıldı: " + reportCount + " adet şikayet.")` çağrılır.
+    - 2. Şikayet eden kullanıcının bilet sahibi olup olmadığı kontrol edilir (`isVerifiedBuyer`).
+    - 3. Şikayet `PENDING` statüsüyle kaydedilir.
+    - 4. Etkinliğe ait doğrulanmış biletli şikayet sayısı sayılır (`countByEventIdAndStatusAndIsVerifiedBuyer(eventId, PENDING, true)`).
+    - 5. **Anti-Sabotaj Kuralı:** Eğer doğrulanmış biletli `reportCount >= 5` ise:
+      - `EventState.suspend(event, "Otomatik güvenlik eşiği aşıldı: " + reportCount + " adet doğrulanmış biletli müşteri şikayeti.")` çağrılır.
       - Etkinlik durumu `EventStatus.SUSPENDED` olarak kaydedilir.
       - Loglama yapılır (`log.warn(...)`) ve admin inceleme kuyruğuna düşer.
-- [ ] 5. **Bilet Satış Koruması (Ticket Purchase Guard):**
-  - `TicketService` veya bilet oluşturma uçlarına fail-secure kural:
+- [x] 5. **Bilet Satış Koruması (Ticket Purchase Guard):**
+  - `TicketService` bilet oluşturma ucuna fail-secure kural:
     - `if (event.getStatus() != EventStatus.PUBLISHED)` ise işlem doğrudan `BaseException(MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE, HttpStatus.CONFLICT)` ile reddedilir.
-- [ ] 6. **REST API Uçları:**
+- [x] 6. **REST API Uçları:**
   - `POST /api/v1/events/{id}/reports`:
-    - Kimlik doğrulamış her kullanıcı (`USER`, `ORGANIZER`, `ADMIN`) çağırabilir.
+    - Yalnızca bilet alabilen roller (`USER`, `ADMIN`) şikayette bulunabilir (`@PreAuthorize("hasAnyRole('USER', 'ADMIN')")`).
   - `GET /api/v1/events/{id}/reports`:
-    - Sadece `ADMIN` tüm raporları listeleyebilir.
-- [ ] 7. **TDD Test Paketi:**
-  - `EventReportServiceTest` (Unit Tests): Rapor oluşturma, mükerrer rapor engeli, 5. raporda etkinliğin otomatik `SUSPENDED` statüsüne geçişinin doğrulanması.
-  - `EventReportControllerTest` (WebMvcTest): 201 Created, 401 Unauthorized, 409 Conflict durumlarının testi.
+    - `ADMIN` tüm raporları ve kullanıcı kimliklerini görür; `ORGANIZER` kendi etkinliğine gelen şikayetleri KVKK/misilleme koruması için `reporterId` maskeli görür (`@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")`).
+- [x] 7. **TDD Test Paketi:**
+  - `EventReportServiceTest` (Unit Tests): Rapor oluşturma, mükerrer rapor engeli, biletli 5. raporda etkinliğin otomatik `SUSPENDED` statüsüne geçişi, biletsiz raporda askıya alınmama anti-sabotaj doğrulaması, organizatör maskeleme doğrulaması.
+  - `EventReportControllerTest` (WebMvcTest): 201 Created, 400 Bad Request, 409 Conflict, 404 Not Found durumlarının testi.
   - `TicketPurchaseSuspendedEventTest`: `SUSPENDED` durumundaki etkinliğe bilet satışının engellendiğinin entegrasyon testi.
+  - `SecurityRbacTest`: Anonim 401, USER/ORGANIZER/ADMIN rol izinleri.
 
 ---
 

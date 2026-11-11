@@ -212,6 +212,7 @@ public class SecurityConfig {
 
                         // Herkese açık (Public) uçlar
                         .requestMatchers("/api/v1/auth/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/events/*/reports", "/api/v1/events/*/reports/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/venues/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/seats/**").permitAll()

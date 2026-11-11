@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
+import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
@@ -65,6 +66,17 @@ public class TicketServiceImpl implements TicketService {
 
         Event event = eventRepository.findById(requestDto.getEventId())
                 .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", requestDto.getEventId().toString()));
+
+        // Güvenlik ve İş Kuralı: Yalnızca PUBLISHED statüsündeki etkinliklere bilet satılabilir (Fail-Secure)
+        if (!EventStatus.PUBLISHED.equals(event.getStatus())) {
+            log.warn("Fail-Secure: Event [{}] is in status [{}] and not available for ticket purchase",
+                    event.getId(), event.getStatus());
+            throw new BaseException(
+                    MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE,
+                    event.getId().toString(),
+                    event.getStatus().name()
+            );
+        }
 
         if (SeatStatus.SOLD.equals(seat.getStatus())) {
             throw new BaseException(MessageType.SEAT_ALREADY_RESERVED, seat.getSeatCode());

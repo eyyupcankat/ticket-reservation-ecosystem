@@ -17,6 +17,12 @@ import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
+import com.eyyupcankat.ticketreservation.report.controller.EventReportController;
+import com.eyyupcankat.ticketreservation.report.dto.EventReportCreateRequestDto;
+import com.eyyupcankat.ticketreservation.report.dto.EventReportResponseDto;
+import com.eyyupcankat.ticketreservation.report.enums.ReportReason;
+import com.eyyupcankat.ticketreservation.report.enums.ReportStatus;
+import com.eyyupcankat.ticketreservation.report.service.EventReportService;
 import com.eyyupcankat.ticketreservation.seat.controller.SeatController;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateRequestDto;
 import com.eyyupcankat.ticketreservation.seat.dto.SeatBulkCreateResponseDto;
@@ -100,7 +106,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 VenueSeatMapController.class,
                 EventController.class,
                 SeatController.class,
-                TicketController.class
+                TicketController.class,
+                EventReportController.class
 })
 @Import({
                 SecurityConfig.class,
@@ -162,6 +169,9 @@ class SecurityRbacTest {
 
         @MockitoBean
         private TicketService ticketService;
+
+        @MockitoBean
+        private EventReportService eventReportService;
 
         // ─── 1. Public Endpoints (Kimlik Doğrulamasız 200 OK)
         // ─────────────────────────
@@ -909,5 +919,147 @@ class SecurityRbacTest {
                                 .content(objectMapper.writeValueAsString(dto)))
                                 .andExpect(status().isOk())
                                 .andExpect(jsonPath("$.payload.name", is("Updated Venue")));
+        }
+
+        // ═════════════════════════════════════════════════════════════════════════════
+        // Aşama 4.5: Topluluk Tabanlı Güvenlik & Fraud Bildirim (Event Reporting RBAC)
+        // ═════════════════════════════════════════════════════════════════════════════
+
+        // ─── POST /api/v1/events/{id}/reports ────────────────────────────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Anonim kullanıcı POST /api/v1/events/{id}/reports ile şikayet bildiremez")
+        void anonymousUser_ReportEvent_ShouldReturn401() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventReportCreateRequestDto dto = EventReportCreateRequestDto.builder()
+                                .reason(ReportReason.FAKE_EVENT)
+                                .description("Fraud alert")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/events/{id}/reports", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("201 Created: Giriş yapmış USER POST /api/v1/events/{id}/reports ile şikayet bildirebilir")
+        void userRole_ReportEvent_ShouldReturn201() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventReportCreateRequestDto dto = EventReportCreateRequestDto.builder()
+                                .reason(ReportReason.FAKE_EVENT)
+                                .description("Fraud alert")
+                                .build();
+
+                EventReportResponseDto responseDto = EventReportResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .eventId(eventId)
+                                .reason(ReportReason.FAKE_EVENT)
+                                .status(ReportStatus.PENDING)
+                                .build();
+                given(eventReportService.reportEvent(eq(eventId), any(), eq("user@example.com"))).willReturn(responseDto);
+
+                mockMvc.perform(post("/api/v1/events/{id}/reports", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isCreated())
+                                .andExpect(jsonPath("$.payload.status", is("PENDING")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: ORGANIZER rolü POST /api/v1/events/{id}/reports ile şikayet bildiremez (Yalnızca USER/ADMIN)")
+        void organizerRole_ReportEvent_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventReportCreateRequestDto dto = EventReportCreateRequestDto.builder()
+                                .reason(ReportReason.FAKE_EVENT)
+                                .description("Competitor fraud attempt")
+                                .build();
+
+                mockMvc.perform(post("/api/v1/events/{id}/reports", eventId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(dto)))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        // ─── GET /api/v1/events/{id}/reports ─────────────────────────────────────────
+
+        @Test
+        @DisplayName("401 Unauthorized: Anonim kullanıcı GET /api/v1/events/{id}/reports ile raporları göremez")
+        void anonymousUser_GetReports_ShouldReturn401() throws Exception {
+                UUID eventId = UUID.randomUUID();
+
+                mockMvc.perform(get("/api/v1/events/{id}/reports", eventId))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.errorCode", is("1006")));
+        }
+
+        @Test
+        @WithMockUser(username = "user@example.com", roles = { "USER" })
+        @DisplayName("403 Forbidden: USER rolü GET /api/v1/events/{id}/reports ile raporları listeleyemez")
+        void userRole_GetReports_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
+                mockMvc.perform(get("/api/v1/events/{id}/reports", eventId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer2@example.com", roles = { "ORGANIZER" })
+        @DisplayName("403 Forbidden: Etkinliğin sahibi olmayan ORGANIZER GET /api/v1/events/{id}/reports ile raporları göremez")
+        void organizerRole_GetReports_WhenNotEventOrganizer_ShouldReturn403() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(false);
+
+                mockMvc.perform(get("/api/v1/events/{id}/reports", eventId))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.errorCode", is("1005")));
+        }
+
+        @Test
+        @WithMockUser(username = "organizer1@example.com", roles = { "ORGANIZER" })
+        @DisplayName("200 OK: Etkinliğin sahibi olan ORGANIZER GET /api/v1/events/{id}/reports ile raporları listeleyebilir")
+        void organizerRole_GetReports_WhenEventOrganizer_ShouldReturn200() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                given(securityService.isEventOrganizer(eventId)).willReturn(true);
+
+                EventReportResponseDto reportDto = EventReportResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .eventId(eventId)
+                                .reporterId(null) // Maskeli
+                                .reason(ReportReason.VENUE_MISMATCH)
+                                .status(ReportStatus.PENDING)
+                                .isVerifiedBuyer(true)
+                                .build();
+                given(eventReportService.getReportsByEventId(eq(eventId), any()))
+                                .willReturn(new PageImpl<>(List.of(reportDto)));
+
+                mockMvc.perform(get("/api/v1/events/{id}/reports", eventId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.content[0].reason", is("VENUE_MISMATCH")));
+        }
+
+        @Test
+        @WithMockUser(username = "admin@example.com", roles = { "ADMIN" })
+        @DisplayName("200 OK: ADMIN rolü GET /api/v1/events/{id}/reports ile şikayet raporlarını listeleyebilir")
+        void adminRole_GetReports_ShouldReturn200() throws Exception {
+                UUID eventId = UUID.randomUUID();
+                EventReportResponseDto reportDto = EventReportResponseDto.builder()
+                                .id(UUID.randomUUID())
+                                .eventId(eventId)
+                                .reason(ReportReason.FAKE_EVENT)
+                                .status(ReportStatus.PENDING)
+                                .build();
+                given(eventReportService.getReportsByEventId(eq(eventId), any()))
+                                .willReturn(new PageImpl<>(List.of(reportDto)));
+
+                mockMvc.perform(get("/api/v1/events/{id}/reports", eventId))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.payload.content[0].reason", is("FAKE_EVENT")));
         }
 }
