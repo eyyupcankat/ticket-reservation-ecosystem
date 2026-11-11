@@ -1,5 +1,6 @@
 package com.eyyupcankat.ticketreservation.common.config;
 
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Geliştirme ortamı (dev profile) için başlangıç test verilerini tohumlayan (data seeding) bileşen.
@@ -129,15 +131,16 @@ public class DataInitializer implements CommandLineRunner {
         log.info("Seeded MongoDB seat map layout for venueId=[{}]", savedZorlu.getId());
 
         // 4. Büyük Konser Etkinliği
-        String eventDetails = """
-                {
-                  "tour": "Music of the Spheres World Tour",
-                  "doorsOpen": "18:30",
-                  "headliner": "Coldplay",
-                  "ageLimit": 18,
-                  "category": "ROCK"
-                }
-                """;
+        EventMetadataDto eventMetadata = EventMetadataDto.builder()
+                .artists(List.of("Coldplay"))
+                .doorsOpenTime("18:30")
+                .ageRestriction(18)
+                .guidelines(List.of("Profesyonel kamera sokulamaz", "Dışarıdan yiyecek-içecek getirilemez"))
+                .extraAttributes(Map.of(
+                        "tour", "Music of the Spheres World Tour",
+                        "category", "ROCK"
+                ))
+                .build();
 
         Event concert = Event.builder()
                 .userId(savedUsers.get(1).getId()) // verifiedOrganizer
@@ -146,9 +149,10 @@ public class DataInitializer implements CommandLineRunner {
                 .venueAddress(savedZorlu.getAddress())
                 .name("Coldplay - Music of the Spheres World Tour")
                 .date(LocalDateTime.now().plusMonths(2))
+                .endDate(LocalDateTime.now().plusMonths(2).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(true)
-                .eventDetails(eventDetails.strip())
+                .eventDetails(eventMetadata)
                 .build();
 
         eventRepository.save(concert);

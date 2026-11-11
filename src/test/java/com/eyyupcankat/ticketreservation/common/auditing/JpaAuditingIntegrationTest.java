@@ -128,11 +128,13 @@ class JpaAuditingIntegrationTest {
                 .build();
         entityManager.persist(venue);
 
+        LocalDateTime start1 = LocalDateTime.now().plusMonths(1);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .venueId(venue.getId())
                 .name("Rock Fest 2026")
-                .date(LocalDateTime.now().plusMonths(1))
+                .date(start1)
+                .endDate(start1.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -162,10 +164,12 @@ class JpaAuditingIntegrationTest {
                 .build();
         entityManager.persist(customer);
 
+        LocalDateTime start2 = LocalDateTime.now().plusDays(5);
         Event event = Event.builder()
                 .userId(customer.getId())
                 .name("Concert")
-                .date(LocalDateTime.now().plusDays(5))
+                .date(start2)
+                .endDate(start2.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persist(event);

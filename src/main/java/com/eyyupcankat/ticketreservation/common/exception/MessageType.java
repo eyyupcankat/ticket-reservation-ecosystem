@@ -30,6 +30,9 @@ public enum MessageType {
     EVENT_DATE_IN_PAST("3001", "Event date '%s' is invalid because it is in the past.", HttpStatus.BAD_REQUEST),
     EVENT_ALREADY_CANCELLED("3002", "Event with id '%s' is cancelled and cannot be modified or booked.",
             HttpStatus.BAD_REQUEST),
+    INVALID_EVENT_STATE_TRANSITION("3003", "Invalid event state transition from '%s' to '%s'.", HttpStatus.BAD_REQUEST),
+    EVENT_NOT_AVAILABLE_FOR_PURCHASE("3004", "Event with id '%s' is not available for purchase (current status: %s).",
+            HttpStatus.CONFLICT),
 
     // 4xxx – Seat & Reservation
     SEAT_NOT_FOUND("4000", "Seat with %s '%s' was not found.", HttpStatus.NOT_FOUND),
@@ -44,6 +47,7 @@ public enum MessageType {
     SEATS_ALREADY_GENERATED("4006", "Seats have already been generated for event id '%s'.", HttpStatus.CONFLICT),
     VENUE_CAPACITY_EXCEEDED("4007", "Requested seats count (%d) exceeds venue capacity (%d) for venue '%s'.",
             HttpStatus.BAD_REQUEST),
+    INVALID_SEAT_STATE_TRANSITION("4008", "Invalid seat state transition from '%s' to '%s'.", HttpStatus.BAD_REQUEST),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),
@@ -51,7 +55,16 @@ public enum MessageType {
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
-    VENUE_SEAT_MAP_NOT_FOUND("6001", "Seat map for venue id '%s' was not found.", HttpStatus.NOT_FOUND);
+    VENUE_SEAT_MAP_NOT_FOUND("6001", "Seat map for venue id '%s' was not found.", HttpStatus.NOT_FOUND),
+    VENUE_ALREADY_BOOKED("6002", "Venue with id '%s' is already booked between '%s' and '%s'.", HttpStatus.CONFLICT),
+
+    // 7xxx - Pricing
+    PRICING_STRATEGY_NOT_FOUND("7000", "Pricing strategy '%s' was not found.", HttpStatus.NOT_FOUND),
+    INVALID_PRICING_CONTEXT("7001", "Pricing context is invalid: %s", HttpStatus.BAD_REQUEST),
+
+    // 8xxx - Event Reporting & Fraud Prevention
+    EVENT_ALREADY_REPORTED("8000", "You have already reported event with id '%s'.", HttpStatus.CONFLICT),
+    REPORT_NOT_FOUND("8001", "Report with id '%s' was not found.", HttpStatus.NOT_FOUND);
 
     private final String code;
     private final String message;

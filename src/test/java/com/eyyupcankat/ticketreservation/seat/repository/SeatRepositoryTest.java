@@ -52,11 +52,13 @@ class SeatRepositoryTest {
                                 .build();
                 entityManager.persist(venue);
 
+                LocalDateTime eventDate = LocalDateTime.now().plusDays(7);
                 testEvent = Event.builder()
                                 .userId(organizer.getId())
                                 .venueId(venue.getId())
                                 .name("Classical Symphony")
-                                .date(LocalDateTime.now().plusDays(7))
+                                .date(eventDate)
+                                .endDate(eventDate.plusHours(3))
                                 .status(EventStatus.PUBLISHED)
                                 .build();
                 entityManager.persist(testEvent);

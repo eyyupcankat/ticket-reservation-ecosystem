@@ -49,7 +49,10 @@
 - **Proactive Git Management:** The Agent must actively monitor task progress and decide the appropriate version control steps:
   - **Branch Management:** Before starting any new task or stage, inspect the current task file (`docs/tasks/`) and instruct the user to create an appropriately named feature branch.
   - **Atomic Commit Suggestions:** Detect when a logical unit of work (e.g., creating an entity, setting up a config, writing a test) is completed, and prompt the user to commit immediately before moving to the next task.
-  - **Commit Message Generation:** Evaluate the exact file changes and formulate standard Conventional Commit messages (e.g., `feat:`, `fix:`, `refactor:`, `chore:`, `docs:`) tailored to the actual diff.
+  - **Commit Message Generation (Detailed & Structured Format):** Evaluate the exact file changes and formulate standard Conventional Commit messages tailored to the actual diff. Commit messages MUST follow this multi-line structured format:
+    - **Header:** Concise Conventional Commit title (e.g., `feat(scope): short description`).
+    - **Body:** An empty line followed by indented bullet points (`- ...`) clearly detailing key architectural decisions, newly introduced or modified endpoints, DTOs, security/authorization guards (SpEL/RBAC), domain state transitions, fail-secure exception mappings, and associated test suites (unit/slice/integration) without verbose fluff.
+    - **CLI Format:** Always provide the command as a multi-line git commit string (e.g., using `git commit -m "..." -m "..."` or heredoc) so the user can copy-paste and execute directly in WSL 2 Terminal.
   - **Environment & Ignored Files:** Actively check for build artifacts, environment variables, or IDE files, and instruct the user to update `.gitignore` whenever necessary.
   - **Progress Tracking (`PROGRESS.md`):** Immediately after completing each task/subtask, update `PROGRESS.md` by putting `[x]` in the corresponding checkbox.
   - **Stage Finalization:** At the conclusion of a stage in `PROGRESS.md`, guide the user through merging the feature branch into `main` and cleaning up local branches.

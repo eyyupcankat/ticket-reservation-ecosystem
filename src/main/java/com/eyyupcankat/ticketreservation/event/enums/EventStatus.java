@@ -6,5 +6,7 @@ package com.eyyupcankat.ticketreservation.event.enums;
 public enum EventStatus {
     DRAFT,
     PUBLISHED,
-    CANCELLED
+    SUSPENDED,
+    CANCELLED,
+    COMPLETED
 }

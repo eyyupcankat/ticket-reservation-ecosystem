@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.event.service;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import org.springframework.data.domain.Page;
@@ -55,8 +56,16 @@ public interface EventService {
     Page<EventResponseDto> searchEvents(EventFilterRequestDto filter, Pageable pageable);
 
     /**
-     * Etkinlik statüsünü günceller.
-     * İş Kuralı: CANCELLED etkinlik yeniden aktif edilemez (EVENT_ALREADY_CANCELLED).
+     * Etkinlik statüsünü durum makinesi kurallarına (State Pattern) göre günceller.
+     *
+     * @param id         etkinlik UUID
+     * @param requestDto hedef statü ve gerekçe bilgisi
+     * @return güncellenmiş etkinliğin DTO'su
+     */
+    EventResponseDto updateEventStatus(UUID id, EventStatusChangeRequestDto requestDto);
+
+    /**
+     * Etkinlik statüsünü günceller (Kolaylık / geriye dönük uyumluluk metodu).
      *
      * @param id     etkinlik UUID
      * @param status yeni statü

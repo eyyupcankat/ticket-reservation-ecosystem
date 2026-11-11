@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.event.mapper;
 
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
@@ -26,12 +27,17 @@ class EventMapperTest {
         UUID venueId = UUID.randomUUID();
         LocalDateTime eventDate = LocalDateTime.now().plusDays(10);
 
+        EventMetadataDto metadata = EventMetadataDto.builder()
+                .artists(List.of("Duman"))
+                .ageRestriction(18)
+                .build();
+
         EventCreateRequestDto dto = EventCreateRequestDto.builder()
                 .userId(userId)
                 .venueId(venueId)
                 .name("Rock Festival")
                 .date(eventDate)
-                .eventDetails("{\"headliner\":\"Duman\"}")
+                .eventDetails(metadata)
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -42,7 +48,9 @@ class EventMapperTest {
         assertThat(entity.getVenueId()).isEqualTo(venueId);
         assertThat(entity.getName()).isEqualTo("Rock Festival");
         assertThat(entity.getDate()).isEqualTo(eventDate);
-        assertThat(entity.getEventDetails()).isEqualTo("{\"headliner\":\"Duman\"}");
+        assertThat(entity.getEventDetails()).isNotNull();
+        assertThat(entity.getEventDetails().getArtists()).containsExactly("Duman");
+        assertThat(entity.getEventDetails().getAgeRestriction()).isEqualTo(18);
         assertThat(entity.getStatus()).isEqualTo(EventStatus.PUBLISHED);
         assertThat(entity.getId()).isNull();
     }
@@ -55,11 +63,16 @@ class EventMapperTest {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime eventDate = now.plusDays(5);
 
+        EventMetadataDto metadata = EventMetadataDto.builder()
+                .artists(List.of("Miles Davis Tribute"))
+                .doorsOpenTime("20:00")
+                .build();
+
         Event entity = Event.builder()
                 .userId(userId)
                 .name("Jazz Night")
                 .date(eventDate)
-                .eventDetails("{\"artist\":\"Miles Davis Tribute\"}")
+                .eventDetails(metadata)
                 .isVerified(true)
                 .status(EventStatus.PUBLISHED)
                 .build();
@@ -74,7 +87,9 @@ class EventMapperTest {
         assertThat(responseDto.getUserId()).isEqualTo(userId);
         assertThat(responseDto.getName()).isEqualTo("Jazz Night");
         assertThat(responseDto.getDate()).isEqualTo(eventDate);
-        assertThat(responseDto.getEventDetails()).isEqualTo("{\"artist\":\"Miles Davis Tribute\"}");
+        assertThat(responseDto.getEventDetails()).isNotNull();
+        assertThat(responseDto.getEventDetails().getArtists()).containsExactly("Miles Davis Tribute");
+        assertThat(responseDto.getEventDetails().getDoorsOpenTime()).isEqualTo("20:00");
         assertThat(responseDto.isVerified()).isTrue();
         assertThat(responseDto.getStatus()).isEqualTo(EventStatus.PUBLISHED);
         assertThat(responseDto.getCreatedAt()).isEqualTo(now);

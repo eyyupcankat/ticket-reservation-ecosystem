@@ -64,6 +64,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Rock Festival 2026")
                 .date(LocalDateTime.now().plusDays(10))
+                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -72,6 +73,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Jazz Night 2026")
                 .date(LocalDateTime.now().plusDays(20))
+                .endDate(LocalDateTime.now().plusDays(20).plusHours(3))
                 .status(EventStatus.DRAFT)
                 .build();
 
@@ -98,6 +100,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Electronic Dance Night")
                 .date(LocalDateTime.now().plusDays(5))
+                .endDate(LocalDateTime.now().plusDays(5).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persistAndFlush(event);
@@ -120,6 +123,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Mid-Month Concert")
                 .date(now.plusDays(15))
+                .endDate(now.plusDays(15).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -128,6 +132,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Far Future Festival")
                 .date(now.plusDays(60))
+                .endDate(now.plusDays(60).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -159,6 +164,7 @@ class EventRepositoryTest {
                 .venueId(venue.getId())
                 .name("Cancelled Concert")
                 .date(LocalDateTime.now().plusDays(3))
+                .endDate(LocalDateTime.now().plusDays(3).plusHours(3))
                 .status(EventStatus.CANCELLED)
                 .build();
         Event persisted = entityManager.persistAndFlush(event);
@@ -193,6 +199,7 @@ class EventRepositoryTest {
                 .name("Metallica World Tour")
                 .venueName("Vodafone Park")
                 .date(LocalDateTime.now().plusDays(15))
+                .endDate(LocalDateTime.now().plusDays(15).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(true)
                 .build();
@@ -203,6 +210,7 @@ class EventRepositoryTest {
                 .name("Coldplay Music of Spheres")
                 .venueName("Ataturk Olimpiyat")
                 .date(LocalDateTime.now().plusDays(20))
+                .endDate(LocalDateTime.now().plusDays(20).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(false)
                 .build();
@@ -235,6 +243,7 @@ class EventRepositoryTest {
                 .userId(organizer.getId())
                 .name("Jazz Festival Day 1")
                 .date(now.plusDays(5))
+                .endDate(now.plusDays(5).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(true)
                 .build();
@@ -243,6 +252,7 @@ class EventRepositoryTest {
                 .userId(organizer.getId())
                 .name("Jazz Festival Day 2")
                 .date(now.plusDays(25))
+                .endDate(now.plusDays(25).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .isVerified(false)
                 .build();
@@ -251,6 +261,7 @@ class EventRepositoryTest {
                 .userId(organizer.getId())
                 .name("Draft Jazz Event")
                 .date(now.plusDays(7))
+                .endDate(now.plusDays(7).plusHours(3))
                 .status(EventStatus.DRAFT)
                 .isVerified(true)
                 .build();
@@ -285,6 +296,7 @@ class EventRepositoryTest {
                 .userId(organizer.getId())
                 .name("Event A")
                 .date(LocalDateTime.now().plusDays(2))
+                .endDate(LocalDateTime.now().plusDays(2).plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
 
@@ -292,6 +304,7 @@ class EventRepositoryTest {
                 .userId(organizer.getId())
                 .name("Event B")
                 .date(LocalDateTime.now().plusDays(4))
+                .endDate(LocalDateTime.now().plusDays(4).plusHours(3))
                 .status(EventStatus.DRAFT)
                 .build();
 

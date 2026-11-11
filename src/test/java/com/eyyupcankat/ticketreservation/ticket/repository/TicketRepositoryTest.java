@@ -67,11 +67,13 @@ class TicketRepositoryTest {
                 .build();
         entityManager.persist(venue);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusDays(14);
         event = Event.builder()
                 .userId(organizer.getId())
                 .venueId(venue.getId())
                 .name("Acoustic Sessions")
-                .date(LocalDateTime.now().plusDays(14))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persist(event);

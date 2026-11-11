@@ -2,8 +2,10 @@ package com.eyyupcankat.ticketreservation.event.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
@@ -36,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,6 +67,9 @@ class EventServiceTest {
 
         @Mock
         private EventMapper eventMapper;
+
+        @Mock
+        private SecurityService securityService;
 
         @InjectMocks
         private EventServiceImpl eventService;
@@ -102,6 +108,7 @@ class EventServiceTest {
                                 .venueId(venueId)
                                 .name("Rock Concert")
                                 .date(LocalDateTime.now().plusDays(10))
+                                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                                 .venueName("Zorlu PSM")
                                 .venueAddress("Besiktas, Istanbul")
                                 .status(EventStatus.DRAFT)
@@ -116,6 +123,8 @@ class EventServiceTest {
                                 .venueId(venueId)
                                 .name("Rock Concert")
                                 .venueName("Zorlu PSM")
+                                .date(eventEntity.getDate())
+                                .endDate(eventEntity.getEndDate())
                                 .status(EventStatus.DRAFT)
                                 .build();
 
@@ -124,6 +133,7 @@ class EventServiceTest {
                                 .venueId(venueId)
                                 .name("Rock Concert")
                                 .date(LocalDateTime.now().plusDays(10))
+                                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                                 .status(EventStatus.DRAFT)
                                 .build();
         }
@@ -136,6 +146,7 @@ class EventServiceTest {
                 // GIVEN
                 given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
                 given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+                given(eventRepository.existsConflictingEvents(eq(venueId), any(), any(), isNull())).willReturn(false);
                 given(eventMapper.toEntity(createRequestDto)).willReturn(eventEntity);
                 given(eventRepository.save(eventEntity)).willReturn(eventEntity);
                 given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
@@ -243,7 +254,10 @@ class EventServiceTest {
         @DisplayName("updateEventStatus: DRAFT etkinlik PUBLISHED statüsüne başarıyla geçirilir")
         void updateEventStatus_WhenEventIsNotCancelled_ShouldUpdateStatus() {
                 // GIVEN
+                eventEntity.setStatus(EventStatus.DRAFT);
+                eventEntity.initEventState();
                 given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+                given(eventRepository.save(any(Event.class))).willReturn(eventEntity);
                 given(eventMapper.toResponseDto(any())).willReturn(
                                 EventResponseDto.builder().id(eventId).status(EventStatus.PUBLISHED).build());
 
@@ -252,22 +266,22 @@ class EventServiceTest {
 
                 // THEN
                 assertThat(result.getStatus()).isEqualTo(EventStatus.PUBLISHED);
-                // JPA Dirty Checking: event entity içinde setStatus çağrıldı mı?
                 assertThat(eventEntity.getStatus()).isEqualTo(EventStatus.PUBLISHED);
         }
 
         @Test
-        @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → EVENT_ALREADY_CANCELLED")
+        @DisplayName("updateEventStatus: CANCELLED etkinlik değiştirilemez → INVALID_EVENT_STATE_TRANSITION")
         void updateEventStatus_WhenEventIsCancelled_ShouldThrowBaseException() {
                 // GIVEN: Etkinlik zaten iptal edilmiş
                 eventEntity.setStatus(EventStatus.CANCELLED);
+                eventEntity.initEventState();
                 given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
 
                 // WHEN + THEN
                 assertThatThrownBy(() -> eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
                                 .isInstanceOf(BaseException.class)
                                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                                                .isEqualTo(MessageType.EVENT_ALREADY_CANCELLED));
+                                                .isEqualTo(MessageType.INVALID_EVENT_STATE_TRANSITION));
         }
 
         // ─── getAllEvents
@@ -413,6 +427,7 @@ class EventServiceTest {
 
                 given(userRepository.findById(organizerId)).willReturn(Optional.of(organizerEntity));
                 given(venueRepository.findById(venueId)).willReturn(Optional.of(venueEntity));
+                given(eventRepository.existsConflictingEvents(eq(venueId), any(), any(), isNull())).willReturn(false);
                 given(eventMapper.toEntity(createRequestDto)).willReturn(eventEntity);
                 given(eventRepository.save(eventEntity)).willReturn(eventEntity);
                 given(eventMapper.toResponseDto(eventEntity)).willReturn(eventResponseDto);
@@ -445,7 +460,8 @@ class EventServiceTest {
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Rock Festival")
                                 .date(LocalDateTime.now().plusDays(10))
-                                .eventDetails("{\"artist\":\"Scorpions\"}")
+                                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
+                                .eventDetails(EventMetadataDto.builder().artists(List.of("Scorpions")).build())
                                 .venueId(newVenueId)
                                 .build();
 
@@ -453,12 +469,14 @@ class EventServiceTest {
                                 .id(eventId)
                                 .name("Updated Rock Festival")
                                 .date(updateDto.getDate())
+                                .endDate(updateDto.getEndDate())
                                 .venueName("New Venue")
                                 .venueAddress("Kordon")
                                 .build();
 
                 given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
                 given(venueRepository.findById(newVenueId)).willReturn(Optional.of(newVenue));
+                given(eventRepository.existsConflictingEvents(eq(newVenueId), any(), any(), eq(eventId))).willReturn(false);
                 given(eventRepository.save(eventEntity)).willReturn(eventEntity);
                 given(eventMapper.toResponseDto(eventEntity)).willReturn(updatedResponseDto);
 
@@ -474,9 +492,11 @@ class EventServiceTest {
         @Test
         @DisplayName("updateEvent: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır")
         void updateEvent_WhenEventNotFound_ShouldThrowBaseException() {
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Event")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(venueId)
                                 .build();
 
@@ -494,9 +514,11 @@ class EventServiceTest {
         @DisplayName("updateEvent: CANCELLED etkinlik güncellenemez → EVENT_ALREADY_CANCELLED")
         void updateEvent_WhenEventCancelled_ShouldThrowBaseException() {
                 eventEntity.setStatus(EventStatus.CANCELLED);
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Event")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(venueId)
                                 .build();
 
@@ -513,9 +535,11 @@ class EventServiceTest {
         @Test
         @DisplayName("updateEvent: Geçmiş tarih verilirse EVENT_DATE_IN_PAST fırlatılır")
         void updateEvent_WhenDateInPast_ShouldThrowBaseException() {
+                LocalDateTime start = LocalDateTime.now().minusDays(1);
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Event")
-                                .date(LocalDateTime.now().minusDays(1))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(venueId)
                                 .build();
 
@@ -533,9 +557,11 @@ class EventServiceTest {
         @DisplayName("updateEvent: Belirtilen mekan veritabanında yoksa VENUE_NOT_FOUND fırlatılır")
         void updateEvent_WhenVenueNotFound_ShouldThrowBaseException() {
                 UUID missingVenueId = UUID.randomUUID();
+                LocalDateTime start = LocalDateTime.now().plusDays(5);
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Event")
-                                .date(LocalDateTime.now().plusDays(5))
+                                .date(start)
+                                .endDate(start.plusHours(3))
                                 .venueId(missingVenueId)
                                 .build();
 

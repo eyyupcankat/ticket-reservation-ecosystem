@@ -71,10 +71,12 @@ class SeatGenerationIntegrationTest {
                 .build();
         entityManager.persistAndFlush(organizer);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusMonths(2);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .name("Giant Stadium Concert")
-                .date(LocalDateTime.now().plusMonths(2))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .venueName("Ataturk Olympic Stadium")
                 .venueAddress("Basaksehir, Istanbul")
                 .status(EventStatus.PUBLISHED)
@@ -142,10 +144,12 @@ class SeatGenerationIntegrationTest {
                 .build();
         entityManager.persistAndFlush(organizer);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusMonths(1);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .name("Jazz Festival")
-                .date(LocalDateTime.now().plusMonths(1))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .venueName("Zorlu PSM Main Stage")
                 .status(EventStatus.PUBLISHED)
                 .build();
@@ -205,10 +209,12 @@ class SeatGenerationIntegrationTest {
                 .build();
         entityManager.persistAndFlush(organizer);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusMonths(1);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .name("Rock Show")
-                .date(LocalDateTime.now().plusMonths(1))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persistAndFlush(event);
@@ -245,12 +251,14 @@ class SeatGenerationIntegrationTest {
                 .build();
         entityManager.persistAndFlush(organizer);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusMonths(1);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .venueId(venue.getId())
                 .venueName(venue.getName())
                 .name("Acoustic Night")
-                .date(LocalDateTime.now().plusMonths(1))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persistAndFlush(event);
@@ -276,10 +284,12 @@ class SeatGenerationIntegrationTest {
                 .build();
         entityManager.persistAndFlush(organizer);
 
+        LocalDateTime eventDate = LocalDateTime.now().plusMonths(1);
         Event event = Event.builder()
                 .userId(organizer.getId())
                 .name("Ancient Amphitheater Concert")
-                .date(LocalDateTime.now().plusMonths(1))
+                .date(eventDate)
+                .endDate(eventDate.plusHours(3))
                 .status(EventStatus.PUBLISHED)
                 .build();
         entityManager.persistAndFlush(event);

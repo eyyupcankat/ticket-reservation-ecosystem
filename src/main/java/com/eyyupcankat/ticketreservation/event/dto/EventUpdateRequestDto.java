@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.event.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -41,11 +42,24 @@ public class EventUpdateRequestDto {
     @Schema(description = "Etkinlik tarihi (Gelecekte olmalıdır)", example = "2026-12-01T20:00:00", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime date;
 
-    @Schema(description = "Dinamik etkinlik detayları (JSON formatında metin)", example = "{\"artist\": \"Metallica\"}")
-    private String eventDetails;
+    @NotNull(message = "Event end date is required")
+    @Future(message = "Event end date must be in the future")
+    @Schema(description = "Etkinlik bitiş tarihi (Gelecekte ve başlangıçtan sonra olmalıdır)", example = "2026-12-01T23:00:00", requiredMode = Schema.RequiredMode.REQUIRED)
+    private LocalDateTime endDate;
+
+    @Schema(description = "Dinamik etkinlik detayları (JSONB meta veri)", example = "{\"artists\": [\"Metallica\"], \"ageRestriction\": 18}")
+    private EventMetadataDto eventDetails;
 
     @NotNull(message = "Venue ID is required")
     @Schema(description = "Etkinliğin düzenleneceği mekan kimlik numarası (UUID)", example = "123e4567-e89b-12d3-a456-426614174000", requiredMode = Schema.RequiredMode.REQUIRED)
     private UUID venueId;
+
+    @AssertTrue(message = "Event end date must be after event start date")
+    public boolean isEndDateAfterStartDate() {
+        if (date == null || endDate == null) {
+            return true;
+        }
+        return endDate.isAfter(date);
+    }
 }
 

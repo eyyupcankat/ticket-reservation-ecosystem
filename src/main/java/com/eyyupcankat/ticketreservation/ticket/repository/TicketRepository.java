@@ -28,6 +28,8 @@ public interface TicketRepository extends JpaRepository<Ticket, UUID>, JpaSpecif
 
     Page<Ticket> findByUserIdAndEventId(UUID userId, UUID eventId, Pageable pageable);
 
+    boolean existsByUserIdAndEventId(UUID userId, UUID eventId);
+
     Optional<Ticket> findBySeatId(UUID seatId);
 
     Optional<Ticket> findByQrCodeHash(String qrCodeHash);

@@ -6,7 +6,9 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
@@ -108,6 +110,7 @@ class EventControllerTest {
                 .venueId(UUID.randomUUID())
                 .name("Rock Concert")
                 .date(LocalDateTime.now().plusDays(10))
+                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                 .build();
 
         given(eventService.createEvent(any())).willReturn(eventResponseDto);
@@ -168,6 +171,42 @@ class EventControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message.userId").exists());
+    }
+
+    @Test
+    @DisplayName("POST /events: Bitiş tarihi başlangıçtan önce ise @AssertTrue ile 400 döner")
+    void createEvent_WhenEndDateBeforeStartDate_ShouldReturn400() throws Exception {
+        LocalDateTime start = LocalDateTime.now().plusDays(10);
+        EventCreateRequestDto request = EventCreateRequestDto.builder()
+                .userId(organizerId)
+                .venueId(UUID.randomUUID())
+                .name("Cross-field Validation Event")
+                .date(start)
+                .endDate(start.minusHours(2)) // Bitiş başlangıçtan önce!
+                .build();
+
+        mockMvc.perform(post("/api/v1/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("POST /events: Bitiş tarihi null ise @NotNull ile 400 döner")
+    void createEvent_WithoutEndDate_ShouldReturn400() throws Exception {
+        EventCreateRequestDto request = EventCreateRequestDto.builder()
+                .userId(organizerId)
+                .venueId(UUID.randomUUID())
+                .name("Null EndDate Event")
+                .date(LocalDateTime.now().plusDays(10))
+                .endDate(null)
+                .build();
+
+        mockMvc.perform(post("/api/v1/events")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message.endDate").exists());
     }
 
     // ─── GET /api/v1/events/{id} ─────────────────────────────────────────────────
@@ -251,10 +290,11 @@ class EventControllerTest {
                 .status(EventStatus.PUBLISHED)
                 .build();
 
-        given(eventService.updateEventStatus(eventId, EventStatus.PUBLISHED)).willReturn(updated);
+        given(eventService.updateEventStatus(eq(eventId), any(EventStatusChangeRequestDto.class))).willReturn(updated);
 
         mockMvc.perform(patch("/api/v1/events/{id}/status", eventId)
-                        .param("status", "PUBLISHED"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"PUBLISHED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.payload.status", is("PUBLISHED")));
     }
@@ -262,11 +302,12 @@ class EventControllerTest {
     @Test
     @DisplayName("PATCH /events/{id}/status: CANCELLED etkinlik değiştirilemez → 400 döner")
     void updateEventStatus_WhenCancelled_ShouldReturn400() throws Exception {
-        given(eventService.updateEventStatus(eventId, EventStatus.PUBLISHED))
+        given(eventService.updateEventStatus(eq(eventId), any(EventStatusChangeRequestDto.class)))
                 .willThrow(new BaseException(MessageType.EVENT_ALREADY_CANCELLED, eventId.toString()));
 
         mockMvc.perform(patch("/api/v1/events/{id}/status", eventId)
-                        .param("status", "PUBLISHED"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"targetStatus\":\"PUBLISHED\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errorCode", is("3002")));
     }
@@ -331,8 +372,9 @@ class EventControllerTest {
         EventUpdateRequestDto request = EventUpdateRequestDto.builder()
                 .name("Updated Rock Festival")
                 .date(LocalDateTime.now().plusDays(10))
+                .endDate(LocalDateTime.now().plusDays(10).plusHours(3))
                 .venueId(venueId)
-                .eventDetails("{\"artist\": \"Metallica\"}")
+                .eventDetails(EventMetadataDto.builder().artists(List.of("Metallica")).build())
                 .build();
 
         EventResponseDto updatedDto = EventResponseDto.builder()
@@ -372,9 +414,11 @@ class EventControllerTest {
     @Test
     @DisplayName("PUT /events/{id}: Olmayan etkinlik ile 404 döner")
     void updateEvent_WhenNotFound_ShouldReturn404() throws Exception {
+        LocalDateTime start = LocalDateTime.now().plusDays(10);
         EventUpdateRequestDto request = EventUpdateRequestDto.builder()
                 .name("Updated Rock Festival")
-                .date(LocalDateTime.now().plusDays(10))
+                .date(start)
+                .endDate(start.plusHours(3))
                 .venueId(venueId)
                 .build();
 

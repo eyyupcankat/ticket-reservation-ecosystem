@@ -4,6 +4,8 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.seat.entity.Seat;
+import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
 import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
 import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
@@ -63,6 +65,9 @@ class SecurityServiceTest {
 
     @Mock
     private TicketRepository ticketRepository;
+
+    @Mock
+    private SeatRepository seatRepository;
 
     @InjectMocks
     private SecurityService securityService;
@@ -330,6 +335,60 @@ class SecurityServiceTest {
         setSecurityContext("admin@example.com", Role.ADMIN);
         given(userRepository.findByEmailIgnoreCase("admin@example.com")).willReturn(Optional.of(adminUser));
         assertThat(securityService.isTicketOwner(ticketId)).isTrue();
+    }
+
+    @Test
+    @DisplayName("isSeatEventOrganizer: Koltuk etkinlik organizatörlüğü ve fail-secure denetimleri")
+    void isSeatEventOrganizer_ShouldVerifyOwnershipCorrectly() {
+        UUID seatId = UUID.randomUUID();
+        UUID eventId = UUID.randomUUID();
+
+        Seat seat = Seat.builder()
+                .eventId(eventId)
+                .seatCode("A-1")
+                .build();
+        seat.setId(seatId);
+
+        Event ownedEvent = Event.builder()
+                .userId(userId)
+                .name("Rock Fest")
+                .build();
+        ownedEvent.setId(eventId);
+
+        Event otherEvent = Event.builder()
+                .userId(otherUserId)
+                .name("Pop Fest")
+                .build();
+        otherEvent.setId(eventId);
+
+        setSecurityContext(userEmail, Role.ORGANIZER);
+        given(userRepository.findByEmailIgnoreCase(userEmail)).willReturn(Optional.of(normalUser));
+
+        // Sahip olunan etkinliğin koltuğu
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seat));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(ownedEvent));
+        assertThat(securityService.isSeatEventOrganizer(seatId)).isTrue();
+
+        // Başkasının etkinliğinin koltuğu
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(otherEvent));
+        assertThat(securityService.isSeatEventOrganizer(seatId)).isFalse();
+
+        // Null seatId kontrolü (Fail-Secure)
+        assertThatThrownBy(() -> securityService.isSeatEventOrganizer(null))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType()).isEqualTo(MessageType.DATA_INTEGRITY_VIOLATION));
+
+        // Koltuk bulunamazsa SEAT_NOT_FOUND
+        UUID notFoundSeatId = UUID.randomUUID();
+        given(seatRepository.findById(notFoundSeatId)).willReturn(Optional.empty());
+        assertThatThrownBy(() -> securityService.isSeatEventOrganizer(notFoundSeatId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType()).isEqualTo(MessageType.SEAT_NOT_FOUND));
+
+        // Admin her koltuğa erişebilir
+        setSecurityContext("admin@example.com", Role.ADMIN);
+        given(userRepository.findByEmailIgnoreCase("admin@example.com")).willReturn(Optional.of(adminUser));
+        assertThat(securityService.isSeatEventOrganizer(seatId)).isTrue();
     }
 }
 

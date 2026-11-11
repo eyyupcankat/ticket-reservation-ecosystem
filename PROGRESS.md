@@ -55,9 +55,18 @@ com.eyyupcankat.ticketreservation
 │   └── controller (TicketController)
 ├── pricing
 │   └── strategy (PricingStrategy, StandardPricingStrategy, EarlyBirdPricingStrategy, DemandSurgePricingStrategy)
+├── report
+│   ├── entity (EventReport)
+│   ├── enums (ReportReason, ReportStatus)
+│   ├── repository (EventReportRepository)
+│   ├── dto (EventReportCreateRequestDto, EventReportResponseDto)
+│   ├── mapper (EventReportMapper)
+│   ├── service (EventReportService, EventReportServiceImpl)
+│   └── controller (EventReportController)
 ├── payment
-│   ├── client (IyzicoPaymentClient)
-│   └── service (PaymentService)
+│   ├── client (IyzicoPaymentClient, IyzicoSubMerchantClient)
+│   ├── scheduler (EscrowSettlementScheduler, RefundAnomalyDetectorScheduler)
+│   └── service (PaymentService, PayoutService, SubMerchantService)
 ├── notification
 │   ├── qrcode (QrCodeGeneratorService)
 │   ├── pdf (PdfTicketGeneratorService)
@@ -88,7 +97,14 @@ com.eyyupcankat.ticketreservation
 | `email` | VARCHAR(255) | Unique, Not Null |
 | `password` | VARCHAR(255) | Hashed (BCrypt) |
 | `role` | ENUM | USER, ORGANIZER, ADMIN |
+| `name` | VARCHAR(100) | Kullanıcı adı soyadı |
+| `phone_number` | VARCHAR(20) | İletişim numarası |
 | `is_verified` | BOOLEAN | Organizatör onay durumu |
+| `is_suspended` | BOOLEAN | Hesap dondurulma bayrağı |
+| `tckn` | VARCHAR(11) | Şahıs ise T.C. Kimlik No (Şifreli/Maskeli) |
+| `vkn` | VARCHAR(10) | Şirket ise Vergi Kimlik No |
+| `iban` | VARCHAR(34) | Organizatör hakediş IBAN'ı |
+| `sub_merchant_key` | VARCHAR(255) | Iyzico Pazar Yeri alt üye işyeri anahtarı |
 | `is_deleted` | BOOLEAN | Soft Delete bayrağı |
 
 **VENUES Tablosu**
@@ -109,10 +125,22 @@ com.eyyupcankat.ticketreservation
 | `venue_name` | VARCHAR(255) | Ad-hoc mekan adı (venue_id null ise) |
 | `venue_address` | TEXT | Ad-hoc mekan adresi (venue_id null ise) |
 | `name` | VARCHAR(255) | Etkinlik adı |
-| `date` | TIMESTAMP | Etkinlik tarihi |
+| `date` | TIMESTAMP | Etkinlik başlangıç tarihi |
+| `end_date` | TIMESTAMP | Etkinlik bitiş tarihi |
 | `event_type` | JSONB | Dinamik detaylar (Sanatçı, Takımlar vb.) |
 | `is_verified` | BOOLEAN | Admin onaylı etkinlik rozeti |
-| `status` | ENUM | DRAFT, PUBLISHED, CANCELLED |
+| `status` | ENUM | DRAFT, PUBLISHED, SUSPENDED, CANCELLED, COMPLETED |
+| `is_deleted` | BOOLEAN | Soft Delete bayrağı |
+
+**EVENT_REPORTS Tablosu**
+| Kolon | Veri Tipi | Açıklama / Kısıtlama |
+| :--- | :--- | :--- |
+| `id` | UUID | Primary Key |
+| `event_id` | UUID (FK) | -> events.id |
+| `reporter_id` | UUID (FK) | -> users.id (Şikayet eden kullanıcı) |
+| `reason` | ENUM | FAKE_EVENT, VENUE_MISMATCH, ORGANIZER_FRAUD, INAPPROPRIATE_CONTENT |
+| `description` | TEXT | Kullanıcının şikayet açıklaması |
+| `status` | ENUM | PENDING, AUTO_RESOLVED, DISMISSED, ACTIONED |
 | `is_deleted` | BOOLEAN | Soft Delete bayrağı |
 
 **SEATS Tablosu**
@@ -171,6 +199,9 @@ com.eyyupcankat.ticketreservation
 - [ ] **Asenkron İade (Refund) Süreci:** İade butonuna basıldığında bilet sadece statü değiştirmeyecek (`REFUND_PENDING`). Arka planda ödeme servisiyle konuşup sonucu statüye yansıtacak asenkron akış tasarlanacak.
 - [ ] **AOP Tabanlı Idempotency:** Ödeme (`/purchase`) ve iade (`/refund`) uçlarında çift tıklama ve ağ kesintisi kaynaklı mükerrer bilet/çekim riskleri `@Idempotent` + Redis ile tamamen önlenecek.
 - [ ] **Transactional Outbox & Dual-Write Güvenliği:** DB commit olup Kafka çöktüğünde mesaj kaybını önlemek için doğrudan Kafka çağrısı yerine Outbox tablosu + Scheduler Poller mimarisi uygulanacak.
+- [x] **Mekan Çakışma Önleme Güvencesi (Zero-Conflict Scheduling):** Global mekanlarda aynı zaman aralığına (`date` - `end_date`) birden fazla etkinlik tanımlanamaz. Servis katmanı overlap sorgusu ile çakışmayı tespit edip doğrudan `409 Conflict` fırlatmalıdır.
+- [x] **Topluluk Denetimi ve Fail-Secure Otomatik Askıya Alma (Auto-Suspension):** Bir etkinliğe gelen kullanıcı fraud bildirimleri belirlenen eşik değerini (min 5 bağımsız rapor) aştığı anda, etkinlik insan onayı beklenmeksizin State Pattern ile anında `SUSPENDED` statüsüne geçer ve bilet satışı dondurulur.
+- [ ] **No-Wallet Escrow & Anomali Korumalı Hakediş:** Organizatör payları asla yerel veritabanında cüzdan bakiyesi olarak tutulmaz. Iyzico pazar yeri havuzunda bekletilir. Ani iade dalgası (Refund Surge) veya fraud anomalisi tespit edilen etkinliklerin para aktarımı sistem tarafından otomatik olarak dondurulur.
 - [x] **Toplu Koltuk Üretimi (Batch Insert):** 50.000 koltuk JPA ile tek tek `save()` edilmeyecek; `JdbcTemplate.batchUpdate()` ile optimize SQL batch'i olarak basılacak.
 - [x] **JPA Auditing (Email Bazlı):** Kayıtların kim tarafından oluşturulduğu/değiştirildiği `AuditorAware<String>` ile kullanıcı emaili olarak tutulacak.
 - [x] **Soft Delete Politikası:** Silme işlemlerinde FK bütünlüğünü korumak adına `@SQLDelete` ve `@SQLRestriction` ile mantıksal silme uygulanacak.
@@ -211,10 +242,12 @@ com.eyyupcankat.ticketreservation
 * [x] **3.6 CORS ve Web Güvenlik Başlıkları:** Dinamik `CorsConfigurationSource` (allowed/exposed headers, origins, pre-flight), filtre zincirinde `CorsFilter` önceliği ve Web Security Headers (`CSP`, `HSTS`, `Frame-Options`, `Referrer-Policy`, `Permissions-Policy`) yapılandırması ve WebMvcTest doğrulaması.
 * [x] **3.7 Kaynak Güncellemeleri, Sahiplik Güvencesi ve Hesap Yönetimi:** `PUT /api/v1/users/{id}`, `PATCH /api/v1/users/{id}/role`, `PATCH /api/v1/users/{id}/suspend`, `PUT /api/v1/events/{id}` ve `PUT /api/v1/venues/{id}` uçlarının SpEL sahiplik denetimleri (`isAccountOwner`, `isVenueOwner`, `isEventOrganizer`) ve RBAC kurallarıyla yazılması ve testleri.
 
-### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns) ve JSONB
-* [ ] **4.1 State Pattern ve Statü Geçiş Uçları (ve Durum Geçiş Testleri):** Koltuk (`AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`) ve Etkinlik (`DRAFT`, `PUBLISHED`, `CANCELLED`) durum geçişlerinin State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması; `PATCH /api/v1/events/{id}/status` ve `PATCH /api/v1/seats/{id}/status` saf REST statü uçlarının açılması.
-* [ ] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
-* [ ] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
+### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns), Gelişmiş Domain ve Fraud Önleme
+* [x] **4.1 State Pattern ve Statü Geçiş Uçları (ve Durum Geçiş Testleri):** Koltuk (`AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`) ve Etkinlik (`DRAFT`, `PUBLISHED`, `SUSPENDED`, `CANCELLED`, `COMPLETED`) durum geçişlerinin State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması; `PATCH /api/v1/events/{id}/status` ve `PATCH /api/v1/seats/{id}/status` saf REST statü uçlarının açılması.
+* [x] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
+* [x] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
+* [x] **4.4 Algoritmik Mekan Çakışma Önleyici (Venue Scheduling Conflict Engine):** Global mekanlar için çakışan saat/tarih aralıklarında (`date` - `end_date`) çift rezervasyonu engelleyen overlap sorgusu (`existsConflictingEvents`) ile `409 CONFLICT` koruması ve sınır (boundary condition) testleri.
+* [x] **4.5 Topluluk Tabanlı Güvenlik & Fraud Bildirim Sistemi (Event Reporting & Auto-Suspension):** Flyway V7 ve V8 ile `event_reports` tablosunun ve `is_verified_buyer` kolonunun açılması, `POST /api/v1/events/{id}/reports` ucu, doğrulanmış biletli şikayet eşiği (Threshold: 5 doğrulanmış rapor) aşıldığında State Pattern ile etkinliğin otomatik `SUSPENDED` statüsüne geçirilerek bilet satışının dondurulması, organizatör maskeleme gizliliği ve birim/entegrasyon testleri.
 
 ### 🎯 AŞAMA 5: Yüksek Eşzamanlılık, Redis Distributed Lock, Idempotency & Rate Limiting
 * [ ] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
@@ -226,6 +259,9 @@ com.eyyupcankat.ticketreservation
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)
 * [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.
+* [ ] **6.1.1 Sıfır-İnsan Otomatik KYC (Iyzico Sub-Merchant Onboarding):** Flyway V7 ile `users` tablosuna `tckn`, `vkn`, `iban`, `sub_merchant_key` kolonlarının eklenmesi; organizatörün TCKN/VKN ve IBAN bilgilerini Iyzico Sub-Merchant API üzerinden doğrulama (`POST /api/v1/users/sub-merchant`), başarılı entegrasyonda `user.isVerified = true` yapılması ve fail-secure ret testleri.
+* [ ] **6.1.2 Otomatik Escrow Hakediş Motoru (Automated Payout Scheduler):** `@Scheduled` Cron Job ile etkinliği tamamlanmış (`eventDate + 48 saat`) ve üzerinde açık fraud/itiraz olmayan organizatörlerin Iyzico bloke çözümünün (`approvePaymentTransaction`) tetiklenmesi; %10 platform komisyonu kesintisi ve organizatör IBAN'ına aktarım testleri.
+* [ ] **6.1.3 İade Dalgası (Refund Surge) ve Anomali Tespit Motoru:** Kısa sürede normal trendin katbekat üzerinde bilet iadesi (%20+) alan etkinliklerin tespiti, organizatörün escrow para çıkışlarının ve yeni etkinlik açma yetkisinin anında otomatik dondurulması (Circuit Breaker) ve admin alarm mekanizması.
 * [ ] **6.2 Saga Orchestrator (ve Telafi/Rollback Testleri):** Koltuk kilitleme $\rightarrow$ Ödeme $\rightarrow$ Bilet akışının ve hata durumundaki kompanzasyon (Rollback) adımlarının test edilmesi.
 * [ ] **6.3 Transactional Outbox Pattern & Poller:** DB Transaction içinde `Ticket` ve `OutboxEvent` atomik kaydı; `@Scheduled` `OutboxPublisherService` ile mesajların Kafka'ya aktarım testi.
 * [ ] **6.4 Kafka DLQ & Error Handling:** `DefaultErrorHandler` ile 3 retry ve başarısız mesajların `ticket-purchased.DLT` konusuna yönlendirilme testleri.

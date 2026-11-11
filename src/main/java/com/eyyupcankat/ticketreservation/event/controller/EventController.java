@@ -1,9 +1,12 @@
 package com.eyyupcankat.ticketreservation.event.controller;
 
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
@@ -88,18 +91,29 @@ public class EventController {
     }
 
     /**
-     * PATCH /api/v1/events/{id}/status?status=PUBLISHED → Etkinlik statüsünü günceller.
+     * PATCH /api/v1/events/{id}/status → Etkinlik statüsünü günceller (State Pattern).
+     * Hem JSON Request Body (EventStatusChangeRequestDto) hem de Query Parameter (?status=...) destekler.
      * Yalnızca ADMIN veya etkinliğin sahibi organizatör güncelleyebilir.
+     * SUSPENDED statüsünden PUBLISHED statüsüne geri dönüş yalnızca ADMIN yetkisindedir.
      *
-     * @param id     etkinlik UUID
-     * @param status yeni etkinlik statüsü
+     * @param id         etkinlik UUID
+     * @param status     opsiyonel query param statüsü (geriye dönük uyumluluk)
+     * @param requestDto hedef statü ve gerekçe bilgisi içeren opsiyonel gövde nesnesi
      * @return güncellenmiş etkinlik DTO'su
      */
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#id)")
     public EventResponseDto updateEventStatus(
-            @PathVariable UUID id, @RequestParam EventStatus status) {
-        return eventService.updateEventStatus(id, status);
+            @PathVariable UUID id,
+            @RequestParam(required = false) EventStatus status,
+            @Valid @RequestBody(required = false) EventStatusChangeRequestDto requestDto) {
+        if (requestDto == null && status != null) {
+            requestDto = EventStatusChangeRequestDto.builder().targetStatus(status).build();
+        }
+        if (requestDto == null || requestDto.getTargetStatus() == null) {
+            throw new BaseException(MessageType.INVALID_EVENT_STATE_TRANSITION, "UNKNOWN", "null");
+        }
+        return eventService.updateEventStatus(id, requestDto);
     }
 
     /**
