@@ -5,6 +5,7 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
@@ -452,7 +453,7 @@ class EventServiceTest {
                 EventUpdateRequestDto updateDto = EventUpdateRequestDto.builder()
                                 .name("Updated Rock Festival")
                                 .date(LocalDateTime.now().plusDays(10))
-                                .eventDetails("{\"artist\":\"Scorpions\"}")
+                                .eventDetails(EventMetadataDto.builder().artists(List.of("Scorpions")).build())
                                 .venueId(newVenueId)
                                 .build();
 

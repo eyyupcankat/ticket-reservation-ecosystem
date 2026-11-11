@@ -28,7 +28,7 @@ public class EventResponseDto {
     private String venueAddress;
     private String name;
     private LocalDateTime date;
-    private String eventDetails;
+    private EventMetadataDto eventDetails;
 
     @JsonProperty("isVerified")
     private boolean isVerified;

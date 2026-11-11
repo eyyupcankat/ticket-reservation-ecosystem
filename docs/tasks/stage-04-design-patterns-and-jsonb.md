@@ -75,18 +75,18 @@ Bu aşamada:
 ---
 
 ### Görev 4.3: JSONB Entegrasyonu (Dinamik Etkinlik Detayları)
-- [ ] 1. **Dinamik Veri Modeli:**
+- [x] 1. **Dinamik Veri Modeli:**
   - `event.dto.EventMetadataDto`:
     - `List<String> artists`
     - `Integer ageRestriction` (Örn: 18)
     - `String doorsOpenTime` (Örn: "19:00")
     - `List<String> guidelines` (Örn: "Profesyonel kamera sokulamaz")
     - `Map<String, Object> extraAttributes`
-- [ ] 2. **PostgreSQL JSONB Hibernate 6 Mapping:**
+- [x] 2. **PostgreSQL JSONB Hibernate 6 Mapping:**
   - `Event` entity'sinde `event_type` kolonunun Hibernate 6 `@JdbcTypeCode(SqlTypes.JSON)` ve `EventMetadataDto` tipiyle eşlenmesi.
-- [ ] 3. **Jackson Konfigürasyonu:**
+- [x] 3. **Jackson Konfigürasyonu:**
   - Boş veya eksik alanlarda null-safety ve geriye dönük uyumluluk (Unknown properties ignore) ayarları.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `EventJsonbPersistenceTest` (`@DataJpaTest`): JSONB formatındaki nesnenin veritabanına JSON olarak yazılıp Java nesnesi olarak kayıpsız geri okunmasının testi.
 
 ---

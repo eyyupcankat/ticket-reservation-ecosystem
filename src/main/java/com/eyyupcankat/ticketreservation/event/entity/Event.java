@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.event.entity;
 
 import com.eyyupcankat.ticketreservation.common.entity.BaseEntity;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.state.EventState;
 import com.eyyupcankat.ticketreservation.event.state.EventStateFactory;
@@ -66,7 +67,7 @@ public class Event extends BaseEntity {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "event_details", columnDefinition = "jsonb")
-    private String eventDetails;
+    private EventMetadataDto eventDetails;
 
     @Builder.Default
     @Column(name = "is_verified", nullable = false)

@@ -245,7 +245,7 @@ com.eyyupcankat.ticketreservation
 ### 🎯 AŞAMA 4: Tasarım Kalıpları (Design Patterns), Gelişmiş Domain ve Fraud Önleme
 * [x] **4.1 State Pattern ve Statü Geçiş Uçları (ve Durum Geçiş Testleri):** Koltuk (`AVAILABLE`, `LOCKED`, `SOLD`, `BLOCKED`) ve Etkinlik (`DRAFT`, `PUBLISHED`, `SUSPENDED`, `CANCELLED`, `COMPLETED`) durum geçişlerinin State kalıbı ile kurgulanıp geçersiz geçiş (IllegalState) testlerinin yazılması; `PATCH /api/v1/events/{id}/status` ve `PATCH /api/v1/seats/{id}/status` saf REST statü uçlarının açılması.
 * [x] **4.2 Strategy Pattern (ve Dinamik Fiyatlandırma Testleri):** `PricingStrategy` interface'i ile `Standard`, `EarlyBird` ve `DemandSurge` algoritmalarının yazılıp formül doğrulama testlerinin yapılması.
-* [ ] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
+* [x] **4.3 JSONB Entegrasyonu (ve Persistence Testleri):** PostgreSQL `event_type` sütunu için Jackson mapping konfigürasyonlarının yapılıp `@DataJpaTest` ile test edilmesi.
 * [ ] **4.4 Algoritmik Mekan Çakışma Önleyici (Venue Scheduling Conflict Engine):** Global mekanlar için çakışan saat/tarih aralıklarında (`date` - `end_date`) çift rezervasyonu engelleyen overlap sorgusu (`existsConflictingEvents`) ile `409 CONFLICT` koruması ve sınır (boundary condition) testleri.
 * [ ] **4.5 Topluluk Tabanlı Güvenlik & Fraud Bildirim Sistemi (Event Reporting & Auto-Suspension):** Flyway V6 ile `event_reports` tablosunun açılması, `POST /api/v1/events/{id}/reports` ucu, şikayet eşiği (Threshold: 5 bağımsız rapor) aşıldığında State Pattern ile etkinliğin otomatik `SUSPENDED` statüsüne geçirilerek bilet satışının dondurulması ve birim/entegrasyon testleri.
 

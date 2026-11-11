@@ -37,7 +37,7 @@ public class EventCreateRequestDto {
     @Future(message = "Event date must be in the future")
     private LocalDateTime date;
 
-    private String eventDetails;
+    private EventMetadataDto eventDetails;
 
     @Builder.Default
     private EventStatus status = EventStatus.DRAFT;

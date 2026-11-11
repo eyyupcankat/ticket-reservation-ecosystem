@@ -6,6 +6,7 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.event.dto.EventCreateRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventFilterRequestDto;
+import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventStatusChangeRequestDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
@@ -335,7 +336,7 @@ class EventControllerTest {
                 .name("Updated Rock Festival")
                 .date(LocalDateTime.now().plusDays(10))
                 .venueId(venueId)
-                .eventDetails("{\"artist\": \"Metallica\"}")
+                .eventDetails(EventMetadataDto.builder().artists(List.of("Metallica")).build())
                 .build();
 
         EventResponseDto updatedDto = EventResponseDto.builder()

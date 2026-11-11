@@ -41,8 +41,8 @@ public class EventUpdateRequestDto {
     @Schema(description = "Etkinlik tarihi (Gelecekte olmalıdır)", example = "2026-12-01T20:00:00", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime date;
 
-    @Schema(description = "Dinamik etkinlik detayları (JSON formatında metin)", example = "{\"artist\": \"Metallica\"}")
-    private String eventDetails;
+    @Schema(description = "Dinamik etkinlik detayları (JSONB meta veri)", example = "{\"artists\": [\"Metallica\"], \"ageRestriction\": 18}")
+    private EventMetadataDto eventDetails;
 
     @NotNull(message = "Venue ID is required")
     @Schema(description = "Etkinliğin düzenleneceği mekan kimlik numarası (UUID)", example = "123e4567-e89b-12d3-a456-426614174000", requiredMode = Schema.RequiredMode.REQUIRED)
