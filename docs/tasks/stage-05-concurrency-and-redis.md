@@ -10,9 +10,12 @@ Bu aşamada:
    - **Tembel Süre Aşımı Denetimi (Lazy Expiration Check):** Poller'ın periyodik çalışmasını beklemeden, bir koltuk `LOCKED` durumunda olsa dahi `lock_expires_at < NOW()` ise milisaniye hassasiyetinde kilidi düşürüp anında yeni kullanıcıya sunan sıfır gecikmeli kilit kontrolü.
    - **Tek Sorumluluk İlkesi (SRP):** Koltuk kilit ve rezervasyon iş mantıklarının `SeatServiceImpl` yerine bağımsız `SeatLockService` altında izole edilmesi.
    - **Dual-Defense Scheduler:** Vazgeçilen veya ödeme yapılmayan koltukların `@Scheduled` çöp toplayıcı poller ile veritabanı ve Redis'ten otomatik serbest bırakılması.
-3. **Bilet Satın Alma - Kilit El Sıkışması ve Derinlemesine Savunma (Purchase Handshake & Defense-in-Depth Concurrency):** 
-   - `TicketServiceImpl.purchaseTicket` metodundaki `LOCKED` engeli revize edilecek; koltuğu 10 dakikalığına kilitleyen kullanıcının satın alma işlemine izin verilirken (`LOCKED` $\rightarrow$ `SOLD`), başka bir kullanıcının veya kilit süresi dolmuş isteklerin fail-secure olarak `409 Conflict` alması sağlanacaktır.
-   - **Derinlemesine Savunma (Defense-in-Depth):** Satın alma işlemi sırasında da `lock:seat:{seatId}` dağıtık kilidi alınarak eşzamanlı istekler sıraya dizilecek; `seats` tablosundaki `@Version` alanı ise ağ bölünmesi veya kilit aşımı durumlarında veritabanı seviyesindeki **son savunma hattı** olarak `OptimisticLockException` $\rightarrow$ `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) üretecektir.
+3. **Bilet Satın Alma - Kilit El Sıkışması, Katı Rezervasyon ve Derinlemesine Savunma (Strict Hold-Before-Purchase Handshake & Defense-in-Depth Concurrency):** 
+   - **Katı Rezervasyon Modeli (Strict Hold-Before-Purchase):** Çift başlı süreçleri, ödeme anında koltuğun başkasına kaptırılmasını ve kullanıcı deneyimi tutarsızlıklarını sıfırlamak adına; bir koltuğun satın alınabilmesi için **ÖNCE kilitlenmiş (`LOCKED`) olması zorunlu** tutulacaktır. `AVAILABLE` koltuğa doğrudan satın alma denemeleri fail-secure olarak reddedilecektir (`SEAT_NOT_LOCKED_FOR_PURCHASE` - 400/409).
+   - **Transaction-Lock Scope İzolasyonu (`TicketPurchaseTransactionDelegate`):** Spring `@Transactional` sınırının dağıtık kilit dışında kalması mimari anti-pattern'ini önlemek için; Redisson Mutex (`lock:seat:{seatId}`) DB transaction'ının DIŞINDA alınacak, transaction commit edilip Redis anahtarı silindikten sonra serbest bırakılacaktır.
+   - **IDOR ve Güvenlik El Sıkışması (Security Handshake):** Yalnızca `seat.locked_by` ile `requestDto.userId` kontrolü yetmez; aktif JWT kullanıcısı (`securityService.getAuthenticatedUserId()`) ile bu kimlik eşleştirilerek yetkisiz kullanıcıların başkası adına bilet kesmesi (IDOR) engellenecektir (403 Forbidden).
+   - **Tembel Süre Aşımı (Lazy Expiration):** Koltuk kilitli olsa dahi süresi dolmuşsa (`isLockExpired`) fail-secure `409 Conflict` (`SEAT_LOCK_EXPIRED`) üretilecektir.
+   - **Derinlemesine Savunma (Defense-in-Depth):** Dağıtık kilit aşılsa dahi `seats` tablosundaki `@Version` alanı veritabanı seviyesindeki **son savunma hattı** olarak `OptimisticLockException` $\rightarrow$ `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) üretecektir.
 4. **AOP Tabanlı Idempotency Motoru (@Idempotent & Replay Defense):** Satın alma (`/purchase`) ve iade (`/refund`) gibi finansal işlemlerde ağ kopması veya çift tıklama kaynaklı mükerrer çekim/bilet basımını önlemek için HTTP header'ından (`Idempotency-Key`) beslenen Redis tabanlı AOP Idempotency Aspect'i geliştirilecektir.
 5. **Redisson Tabanlı Kademeli Hız Sınırlandırma (Tiered Rate Limiter with RRateLimiter):** API uç noktalarını DoS saldırılarına ve kaba kuvvet (brute-force) girişimlerine karşı korumak adına Redisson'un yerleşik Token Bucket algoritması (`RRateLimiter`) ile kademeli hız sınırlaması (Tier 1: 120 req/dk, Tier 2: 10 req/dk, Tier 3: 10 sn'de 5 req) kurgulanacak ve kota aşıldığında `429 Too Many Requests` + `X-Rate-Limit-Retry-After-Seconds` dönülecektir.
 6. **Redis Token Blacklist & Güvenli Oturum Kapatma (Logout Flow & Zombie Token Prevention):** JWT stateless yapısının en büyük zaafı olan "Token iptal edilememe" problemi; `POST /api/v1/auth/logout` ucu ile kullanıcının Access Token'ının kalan ömrü kadar Redis kara listeye alınması ve Refresh Token'ının veritabanından silinmesiyle çözülecektir.
@@ -76,22 +79,41 @@ Bu aşamada:
 
 ---
 
-### Görev 5.3: Bilet Satın Alma - Kilit El Sıkışması ve Derinlemesine Savunma (Purchase Handshake & Defense-in-Depth Concurrency)
-- [ ] 1. **Bilet Satın Alma - Kilit Doğrulama ve El Sıkışması (Handshake):**
-  - `TicketServiceImpl.purchaseTicket` metoduna `DistributedLockService` mutex'i (`lock:seat:{seatId}`) entegre edilerek satın alma anındaki yarışlar engellenir.
-  - Koltuk kilit doğrulama kuralları:
-    - Koltuk `AVAILABLE` ise: Doğrudan satın almaya izin verilir.
-    - Koltuk `LOCKED` ise:
-      - Süre aşımı denetimi: `seat.isLockExpired()` ise kilit süresi dolmuş kabul edilip fail-secure `409 Conflict` (`SEAT_LOCK_EXPIRED`) fırlatılır.
-      - Sahiplik denetimi: Koltuğu kilitleyen kullanıcı (`seat.getLockedBy()` ve Redis `hold:seat:{seatId}`) ile satın alma isteğini atan `requestDto.getUserId()` aynı mı kontrol edilir.
-      - **Aynı kullanıcı ise (Handshake Onaylandı):** Kilit onaylanır, koltuk State Pattern ile `LOCKED` $\rightarrow$ `SOLD` yapılır, `lockedBy` ve `lockExpiresAt` temizlenir, Redis `hold:seat:{seatId}` silinir ve bilet basılır.
-      - **Farklı kullanıcı ise:** Fail-secure `409 Conflict` (`SEAT_ALREADY_RESERVED_BY_OTHER`) fırlatılır.
-- [ ] 2. **Optimistic Locking Güvencesi ve Son Savunma Hattı (@Version):**
+### Görev 5.3: Bilet Satın Alma - Kilit El Sıkışması, Katı Rezervasyon ve Derinlemesine Savunma (Purchase Handshake & Defense-in-Depth Concurrency)
+- [ ] 1. **Mimari İzolasyon & Transaction-Lock Scope (TicketPurchaseTransactionDelegate):**
+  - Spring `@Transactional` sınırının dağıtık kilit dışında kalması mimari anti-pattern'ini önlemek için `ticket.service.TicketPurchaseTransactionDelegate` izole bileşeni oluşturulur.
+  - `TicketServiceImpl.purchaseTicket` orkestrasyonu:
+    - Redisson Mutex (`lock:seat:{seatId}`) `DistributedLockService` ile alınır.
+    - `ticketPurchaseTransactionDelegate.executePurchaseTransaction(...)` çağrılarak `@Transactional` sınırında DB işlemleri yapılır.
+    - İşlem commit edildikten sonra Redis'teki `hold:seat:{seatId}` anahtarı silinir.
+    - `finally` bloğunda Redisson Mutex serbest bırakılır (Fail-Secure).
+- [ ] 2. **Katı Rezervasyon Modeli ve Güvenlik El Sıkışması (Strict Hold-Before-Purchase & Security Handshake):**
+  - **Katı Kural (Hold-Before-Purchase):**
+    - Koltuk `AVAILABLE` ise: Doğrudan satın alma kesinlikle YASAKTIR. Fail-secure `400 Bad Request` / `409 Conflict` (`SEAT_NOT_LOCKED_FOR_PURCHASE` / `4010`) fırlatılır. Kullanıcının önce `POST /api/v1/seats/{id}/lock` adımını tamamlaması şarttır.
+    - Koltuk `SOLD` veya `BLOCKED` ise: Fail-secure `409 Conflict` (`SEAT_ALREADY_RESERVED`).
+  - **Koltuk `LOCKED` Durumunda Çok Katmanlı Doğrulama:**
+    - *Tembel Süre Aşımı (Lazy Expiration):* `seat.isLockExpired()` kontrolü yapılır; 10 dakikalık süre dolmuşsa arka plan poller'ı beklenmez, anında `409 Conflict` (`SEAT_LOCK_EXPIRED`) fırlatılır.
+    - *IDOR ve Güvenlik Denetimi (Security Handshake):*
+      1. Koltuğu rezerve eden kullanıcı (`seat.getLockedBy()`) ile satın alma isteğindeki `requestDto.getUserId()` aynı mı?
+      2. Aktif oturum açmış JWT kullanıcısı (`securityService.getAuthenticatedUserId()`) bu `userId` ile eşleşiyor mu (veya `Role.ADMIN` mi)?
+      - Herhangi biri eşleşmezse: Fail-secure `403 Forbidden` (`ACCESS_DENIED`) veya `409 Conflict` (`SEAT_ALREADY_RESERVED_BY_OTHER`).
+    - *El Sıkışması Onayı (Handshake Accepted):*
+      - Koltuk State Pattern ile `LOCKED` $\rightarrow$ `SOLD` yapılır.
+      - `lockedBy` ve `lockExpiresAt` temizlenir (`null`).
+      - Bilet basılır (`TicketStatus.COMPLETED`).
+- [ ] 3. **Optimistic Locking Güvencesi ve Son Savunma Hattı (@Version):**
   - `Seat.java` varlığındaki `@Version private Long version;` alanının Hibernate `WHERE id = ? AND version = ?` sorgusu ile son savunma hattı (Defense-in-Depth) olarak çalışması.
   - Olası bir Redis kesintisi, ağ gecikmesi veya kilit aşımı durumunda dağıtık kilit katmanı aşılsa dahi veritabanı seviyesinde `OptimisticLockException` fırlatılır.
   - `GlobalExceptionHandler`:
     - `ObjectOptimisticLockingFailureException` veya `OptimisticLockException` yakalandığında `MessageType.CONCURRENCY_OPTIMISTIC_LOCK` (`4004`, HTTP 409 Conflict) standart hata formatına dönüştürülmesi.
-- [ ] 3. **Eşzamanlı Çift İstek (Race Condition) Entegrasyon Testleri:**
+- [ ] 4. **TDD Test Paketi:**
+  - `TicketServicePurchaseTest` (Unit Tests):
+    - Katı rezervasyon kuralı: AVAILABLE koltuğa doğrudan satın alma denemesinde `SEAT_NOT_LOCKED_FOR_PURCHASE` (400) doğrulaması.
+    - Süresi dolmuş kilitte (`isLockExpired`) `SEAT_LOCK_EXPIRED` (409) doğrulaması.
+    - Başkasının kilitlediği koltukta `SEAT_ALREADY_RESERVED_BY_OTHER` (409) doğrulaması.
+    - Farklı JWT kullanıcısıyla başkası adına bilet kesme denemesinde (IDOR) `ACCESS_DENIED` (403) doğrulaması.
+    - Başarılı el sıkışması (`LOCKED` $\rightarrow$ `SOLD`), kilit alanlarının temizlenmesi, Redis key silinmesi ve bilet üretimi doğrulaması.
+  - `TicketControllerTest` (WebMvcTest): 201 Created, 400 Bad Request, 403 Forbidden, 409 Conflict durumlarının controller seviyesinde testi.
   - `TicketPurchaseConcurrencyIntegrationTest` (`@SpringBootTest`):
     - İki bağımsız iş parçacığı (`CompletableFuture` / `CountDownLatch`), aynı anda aynı koltuğu satın almaya çalışır.
     - Tam olarak 1 işlemin başarıyla sonuçlandığı (`201 Created`),
@@ -158,7 +180,7 @@ Bu aşamada:
 Aşama 5'in tamamlanmış sayılması için aşağıdaki kriterlerin tümü sağlanmalıdır:
 1. `DistributedLockService` çoklu thread yarışlarında (`Race Condition`) veri bütünlüğünü %100 korumalıdır.
 2. Koltuk 10 dakika kilitlendikten sonra süresi dolunca `SeatLockExpirationScheduler` ile otomatik `AVAILABLE` statüsüne geri dönmelidir.
-3. Kilitli bir koltuk yalnızca o koltuğu kilitleyen kullanıcı tarafından satın alınabilmeli (`LOCKED` $\rightarrow$ `SOLD`), başka kullanıcılar `409 Conflict` almalıdır.
+3. Katı Rezervasyon Modeli (Strict Hold-Before-Purchase) gereği yalnızca süresi dolmamış `LOCKED` statüsündeki koltuklar ve yalnızca kilitleyen kullanıcı tarafından satın alınabilmeli (`LOCKED` $\rightarrow$ `SOLD`); `AVAILABLE` koltuğa doğrudan satın alma veya başka kullanıcının koltuğuna erişim denemeleri (`400 Bad Request` / `403 Forbidden` / `409 Conflict`) ile engellenmelidir.
 4. `@Version` ile aynı koltuğa aynı anda gelen iki işlemden yalnızca biri başarılı olmalı, diğeri `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) almalıdır.
 5. `@Idempotent` anotasyonu aynı `Idempotency-Key` ile gelen mükerrer istekleri engellemeli ve ikinci kez bilet basmamalıdır.
 6. Aşırı istek gönderen istemcilere HTTP 429 Too Many Requests ve `X-Rate-Limit-Retry-After-Seconds` başlığı dönülmelidir.
