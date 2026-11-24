@@ -17,20 +17,20 @@ Bu aşamada:
 ## 2. Alt Görevler (Sub-tasks)
 
 ### Görev 5.1: Redisson Entegrasyonu ve Dağıtık Kilit Servisi (Distributed Lock Service)
-- [ ] 1. **Bağımlılık ve Konfigürasyon:**
-  - `pom.xml` dosyasına `redisson-spring-boot-starter` bağımlılığının eklenmesi.
+- [x] 1. **Bağımlılık ve Konfigürasyon:**
+  - `pom.xml` dosyasına `redisson` bağımlılığının eklenmesi.
   - `application.yaml` ve `.env.example` içine Redis bağlantı ayarlarının (`spring.data.redis.host`, `port`, `password`) tanımlanması.
   - `config.RedissonConfig`: Single-node Redis (`localhost:6379`) için `RedissonClient` bean tanımı.
-- [ ] 2. **Dağıtık Kilit Arayüzü ve Servisi:**
+- [x] 2. **Dağıtık Kilit Arayüzü ve Servisi:**
   - `common.lock.DistributedLockService` interface'i:
     - `boolean tryLock(String lockKey, long waitTimeMs, long leaseTimeMs)`
     - `void unlock(String lockKey)`
     - `<T> T executeWithLock(String lockKey, long waitTimeMs, long leaseTimeMs, Supplier<T> task)`
   - `DistributedLockServiceImpl`:
     - `RLock lock = redissonClient.getLock(lockKey)` üzerinden yeniden girilebilir / adil kilit (fair lock / reentrant lock) yönetimi.
-    - Kilit belirlenen sürede (`waitTimeMs`) alınamazsa `BaseException(CONCURRENCY_OPTIMISTIC_LOCK)` veya `BaseException(SEAT_NOT_ELIGIBLE_FOR_LOCK)` fırlatılması.
+    - Parametre doğrulaması (`INVALID_LOCK_PARAMETER`), kilit zaman aşımında `BaseException(DISTRIBUTED_LOCK_ACQUISITION_FAILED)`, thread kesintisinde `BaseException(DISTRIBUTED_LOCK_INTERRUPTED)` ve yetkisiz kilit bırakmada `BaseException(DISTRIBUTED_LOCK_RELEASE_FAILED)` fırlatılması.
     - `finally` bloğunda `lock.isHeldByCurrentThread()` kontrolüyle fail-secure kilit bırakma.
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `DistributedLockServiceTest` (Unit / Mockito): Kilit alma, bırakma, zaman aşımında hata fırlatma senaryoları.
   - `DistributedLockIntegrationTest`: Gerçek Redis konteyneri üzerinde `ExecutorService` ile 10 farklı thread'in aynı anahtarı (`lockKey`) almaya çalıştığı ve yalnızca 1 thread'in kilidi alabildiğinin entegrasyon testi.
 

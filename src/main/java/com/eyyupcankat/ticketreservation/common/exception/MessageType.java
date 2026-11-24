@@ -18,6 +18,18 @@ public enum MessageType {
             HttpStatus.FORBIDDEN),
     INVALID_REFRESH_TOKEN("1010", "Invalid, expired, or malformed refresh token: %s", HttpStatus.UNAUTHORIZED),
     ACCOUNT_SUSPENDED("1011", "Account has been suspended. Please contact customer support.", HttpStatus.FORBIDDEN),
+    DISTRIBUTED_LOCK_ACQUISITION_FAILED("1013",
+            "Could not acquire distributed lock for resource '%s' within %d ms. Please try again.",
+            HttpStatus.CONFLICT),
+    DISTRIBUTED_LOCK_INTERRUPTED("1014",
+            "Thread was interrupted while waiting for distributed lock on resource '%s'.",
+            HttpStatus.INTERNAL_SERVER_ERROR),
+    DISTRIBUTED_LOCK_RELEASE_FAILED("1015",
+            "Failed to release distributed lock for resource '%s' because it is not held by the current thread or has expired.",
+            HttpStatus.CONFLICT),
+    INVALID_LOCK_PARAMETER("1016",
+            "Invalid distributed lock parameter: %s",
+            HttpStatus.BAD_REQUEST),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),

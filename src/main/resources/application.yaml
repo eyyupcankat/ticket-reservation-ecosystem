@@ -25,6 +25,11 @@ spring:
   data:
     mongodb:
       uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 3000ms
 
 springdoc:
   api-docs:

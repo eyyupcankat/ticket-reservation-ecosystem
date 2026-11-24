@@ -32,6 +32,7 @@
 		<lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
 		<springdoc.version>3.2.0</springdoc.version>
 		<jjwt.version>0.12.6</jjwt.version>
+		<redisson.version>3.44.0</redisson.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -127,6 +128,11 @@
 			<groupId>org.springdoc</groupId>
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
 			<version>${springdoc.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.redisson</groupId>
+			<artifactId>redisson</artifactId>
+			<version>${redisson.version}</version>
 		</dependency>
 	</dependencies>
 

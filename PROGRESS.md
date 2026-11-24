@@ -250,7 +250,7 @@ com.eyyupcankat.ticketreservation
 * [x] **4.5 Topluluk Tabanlı Güvenlik & Fraud Bildirim Sistemi (Event Reporting & Auto-Suspension):** Flyway V7 ve V8 ile `event_reports` tablosunun ve `is_verified_buyer` kolonunun açılması, `POST /api/v1/events/{id}/reports` ucu, doğrulanmış biletli şikayet eşiği (Threshold: 5 doğrulanmış rapor) aşıldığında State Pattern ile etkinliğin otomatik `SUSPENDED` statüsüne geçirilerek bilet satışının dondurulması, organizatör maskeleme gizliliği ve birim/entegrasyon testleri.
 
 ### 🎯 AŞAMA 5: Yüksek Eşzamanlılık, Redis Distributed Lock, Idempotency & Rate Limiting
-* [ ] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
+* [x] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
 * [ ] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
 * [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
 * [ ] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
