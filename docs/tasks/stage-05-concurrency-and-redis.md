@@ -43,12 +43,12 @@ Bu aşamada:
 ---
 
 ### Görev 5.2: Koltuk Rezervasyon Motoru, 10 Dakikalık Geçici Kilit & Asenkron Kilit Açıcı (Seat Hold Lock Engine & Auto-Release)
-- [ ] 1. **Veritabanı Şema Güncellemesi (Flyway V9):**
+- [x] 1. **Veritabanı Şema Güncellemesi (Flyway V9):**
   - `V9__add_seat_lock_fields.sql`:
     - `seats` tablosuna `locked_by` (UUID REFERENCES users(id)) ve `lock_expires_at` (TIMESTAMP WITH TIME ZONE) kolonlarının eklenmesi.
     - Zaman aşımı sorgularını optimize etmek için `idx_seats_status_lock_expires` composite indeksinin tanımlanması.
   - `Seat.java` varlığına `lockedBy` ve `lockExpiresAt` alanlarının eklenmesi; `isLockExpired()` domain doğrulama metodunun eklenmesi.
-- [ ] 2. **Koltuk Rezervasyon Servisi ve Ucu (SeatLockService & Hold Lock):**
+- [x] 2. **Koltuk Rezervasyon Servisi ve Ucu (SeatLockService & Hold Lock):**
   - **Tek Sorumluluk İlkesi (SRP):** `SeatServiceImpl` salt okuma/sorgu servisi olarak korunacak; tüm kilit ve rezervasyon operasyonları `seat.service.SeatLockService` ve `SeatLockServiceImpl` altında izole edilecektir.
   - `POST /api/v1/seats/{id}/lock`:
     - Kullanıcı salon krokisinde koltuğu seçip ödeme adımına geçtiğinde çağrılır.
@@ -58,7 +58,7 @@ Bu aşamada:
     - Koltuğun statüsü `AVAILABLE` olmalıdır (değilse `SEAT_NOT_ELIGIBLE_FOR_LOCK` - 400).
     - Koltuk State Pattern ile `LOCKED` statüsüne geçirilir; `locked_by = currentUserId`, `lock_expires_at = NOW() + 10 dakika` olarak veritabanına kaydedilir.
     - **2. Kademe (Long-Term Business Lock):** Redis'e `hold:seat:{seatId}` anahtarı, `currentUserId` değeri ve 10 dakikalık TTL (600 saniye) ile yazılır.
-- [ ] 3. **Koltuk Kilit Açma (Manuel Unlock & Dual-Defense Asenkron Scheduler):**
+- [x] 3. **Koltuk Kilit Açma (Manuel Unlock & Dual-Defense Asenkron Scheduler):**
   - `POST /api/v1/seats/{id}/unlock`:
     - `SeatLockService` üzerinden `DistributedLockService` mutex'i ile korunur.
     - Kullanıcı ödeme sayfasından vazgeçip geri döndüğünde kilidi serbest bırakır (`LOCKED` $\rightarrow$ `AVAILABLE`, `locked_by = null`, `lock_expires_at = null`, Redis key silinir).
@@ -68,7 +68,7 @@ Bu aşamada:
     - Veritabanında `status = 'LOCKED' AND lock_expires_at < CURRENT_TIMESTAMP` olan süresi dolmuş kilitleri toplu olarak sorgular.
     - Bulunan koltukları State Pattern ile `releaseLock()` çağırarak `AVAILABLE` statüsüne döndürür, `lockedBy` ve `lockExpiresAt` alanlarını temizler.
     - Redis'te kalan anahtar varsa temizler ve güvenlik günlüğüne `INFO: Seat lock expired and released for seat=[id]` logu düşer.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `SeatLockServiceTest`: Normal kilitleme, lazy expiration ile süresi dolmuş koltuğun yeni kullanıcıya tahsisi, manuel unlock, yetkisiz unlock denemesi (403), uygun olmayan koltuk kilitleme (400) senaryoları.
   - `SeatLockControllerTest` (WebMvcTest): 200 OK, 400 Bad Request, 409 Conflict, 403 Forbidden durumları.
   - `SeatLockExpirationSchedulerTest`: Zaman aşımına uğrayan kilitlerin taranıp başarıyla açılmasının simülasyonu.

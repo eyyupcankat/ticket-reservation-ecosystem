@@ -251,7 +251,7 @@ com.eyyupcankat.ticketreservation
 
 ### 🎯 AŞAMA 5: Yüksek Eşzamanlılık, Redis Distributed Lock, Idempotency & Rate Limiting
 * [x] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
-* [ ] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
+* [x] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
 * [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
 * [ ] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
 * [ ] **5.5 Kademeli Rate Limiting (Redis / Bucket4j):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin ve 429 Too Many Requests testlerinin yazılması.

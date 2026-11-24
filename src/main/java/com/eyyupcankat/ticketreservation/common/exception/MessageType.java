@@ -60,6 +60,10 @@ public enum MessageType {
     VENUE_CAPACITY_EXCEEDED("4007", "Requested seats count (%d) exceeds venue capacity (%d) for venue '%s'.",
             HttpStatus.BAD_REQUEST),
     INVALID_SEAT_STATE_TRANSITION("4008", "Invalid seat state transition from '%s' to '%s'.", HttpStatus.BAD_REQUEST),
+    SEAT_ALREADY_LOCKED_BY_OTHER("4009", "Seat '%s' is currently reserved by another user.", HttpStatus.CONFLICT),
+    SEAT_UNLOCK_FORBIDDEN("4010",
+            "You are not authorized to unlock seat '%s'. Only the reserving user or an admin can unlock it.",
+            HttpStatus.FORBIDDEN),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),

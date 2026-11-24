@@ -19,6 +19,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -66,6 +67,20 @@ public class Seat extends BaseEntity {
     private Long version;
 
     /**
+     * Koltuğu 10 dakikalığına geçici rezerve eden kullanıcının tekil ID'si.
+     * Koltuk AVAILABLE veya SOLD olduğunda null değerini alır.
+     */
+    @Column(name = "locked_by")
+    private UUID lockedBy;
+
+    /**
+     * Geçici kilidin (Hold Lock) sona ereceği zaman damgası (TTL sonu).
+     * Bu süre dolduğunda koltuk lazy expiration veya periyodik scheduler ile boşa çıkarılır.
+     */
+    @Column(name = "lock_expires_at")
+    private Instant lockExpiresAt;
+
+    /**
      * Koltuk durum makinesi nesnesi (JPA tarafından kalıcı hale getirilmez, @Transient).
      */
     @Transient
@@ -104,6 +119,30 @@ public class Seat extends BaseEntity {
     }
 
     /**
+     * Koltuğun üzerindeki geçici kilidin süresinin dolup dolmadığını denetler (Lazy Expiration Check).
+     *
+     * <p>Bu metot, 60 saniyelik arka plan poller'ını beklemeden, kilit süresi dolmuş bir koltuğun
+     * anında tespit edilip yeni kullanıcıya tahsis edilebilmesini (sıfır gecikme) sağlar.
+     *
+     * @return kilit süresi geçmişse {@code true}, kilit geçerliyse veya süre yoksa {@code false}
+     */
+    public boolean isLockExpired() {
+        return this.lockExpiresAt != null && this.lockExpiresAt.isBefore(Instant.now());
+    }
+
+    /**
+     * Koltuğu belirli bir kullanıcı adına belirli bir süreye kadar kilitler (AVAILABLE -> LOCKED).
+     *
+     * @param userId    kilitleyen kullanıcının UUID'si
+     * @param expiresAt kilidin sona ereceği zaman damgası
+     */
+    public void lock(UUID userId, Instant expiresAt) {
+        getState().lock(this);
+        this.lockedBy = userId;
+        this.lockExpiresAt = expiresAt;
+    }
+
+    /**
      * Koltuğu kilitler (AVAILABLE -> LOCKED).
      */
     public void lock() {
@@ -111,17 +150,21 @@ public class Seat extends BaseEntity {
     }
 
     /**
-     * Koltuğun kilidini kaldırır (LOCKED -> AVAILABLE).
+     * Koltuğun kilidini kaldırır (LOCKED -> AVAILABLE) ve kilit sahipliğini temizler.
      */
     public void releaseLock() {
         getState().releaseLock(this);
+        this.lockedBy = null;
+        this.lockExpiresAt = null;
     }
 
     /**
-     * Koltuğu satar (LOCKED -> SOLD).
+     * Koltuğu satar (LOCKED -> SOLD) ve kilit sahipliğini temizler.
      */
     public void sell() {
         getState().sell(this);
+        this.lockedBy = null;
+        this.lockExpiresAt = null;
     }
 
     /**

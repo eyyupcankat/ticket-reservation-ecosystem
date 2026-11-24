@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +31,15 @@ public interface SeatRepository extends JpaRepository<Seat, UUID> {
     List<Seat> findByStatus(SeatStatus status);
 
     Page<Seat> findByStatus(SeatStatus status, Pageable pageable);
+
+    /**
+     * Süresi dolmuş kilitli koltukları composite index (idx_seats_status_lock_expires) kullanarak sorgular.
+     *
+     * @param status koltuk durumu (LOCKED)
+     * @param now karşılaştırma anı (Instant.now())
+     * @return süresi dolmuş kilitli koltuklar listesi
+     */
+    List<Seat> findByStatusAndLockExpiresAtBefore(SeatStatus status, Instant now);
 
     long countByEventId(UUID eventId);
 
