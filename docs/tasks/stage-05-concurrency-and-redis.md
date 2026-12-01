@@ -122,12 +122,12 @@ Bu aşamada:
 ---
 
 ### Görev 5.4: AOP Tabanlı Idempotency Motoru (@Idempotent, Redis Token & Replay Defense)
-- [ ] 1. **Bağımlılık ve Özel Anotasyon:**
+- [x] 1. **Bağımlılık ve Özel Anotasyon:**
   - `pom.xml` dosyasına `spring-boot-starter-aop` bağımlılığının eklenmesi.
   - `common.idempotency.annotation.Idempotent`:
     - `String key() default ""` (SpEL destekli veya Header bazlı)
     - `long expireTimeMs() default 120000` (2 dakika varsayılan TTL)
-- [ ] 2. **AOP Aspect Implementasyonu (`IdempotencyAspect`):**
+- [x] 2. **AOP Aspect Implementasyonu (`IdempotencyAspect`):**
   - `@Aspect @Component IdempotencyAspect`:
     - HTTP Header'dan `Idempotency-Key` okunur (yoksa fail-secure: `BaseException(IDEMPOTENCY_KEY_REQUIRED)`).
     - **Kullanıcı & Endpoint İzolasyonu (IDOR & Çakışma Önleme):** Redis anahtarı yalnızca header değerinden değil, kimlik ve hedef uç kapsamından üretilir:
@@ -141,7 +141,7 @@ Bu aşamada:
          - Eşleşiyorsa daha önce tamamlanmış işlem cevabı Redis önbelleğinden deserialize edilip doğrudan döner (Metot gövdesi tekrar çalıştırılmaz - Zero Execution).
       3. Eğer anahtar yoksa: Redis'e `PROCESSING` durumu + payload hash'i ile atomik olarak yazılır (`trySet` / `SETNX`), hedef metot çalıştırılır, dönen yanıt `COMPLETED` olarak Redis'e kaydedilir.
     - **Fail-Safe Hata Temizliği (`catch (Throwable ex)`):** Hedef metot çalışırken herhangi bir exception (örn. `409 SEAT_LOCK_EXPIRED` veya `400`) fırlatılırsa Redis'teki `PROCESSING` kaydı anında silinir ve hata yukarı fırlatılır (istemcinin aynı anahtarla yeniden deneyebilmesi için kilit takılı kalmaz).
-- [ ] 3. **Finansal Uçlara Entegrasyon:**
+- [x] 3. **Finansal Uçlara Entegrasyon:**
   - `POST /api/v1/tickets` (Bilet Satın Alma) ve `POST /api/v1/tickets/{id}/refund` (Bilet İade) uçlarına `@Idempotent` eklenmesi.
 - [x] 4. **TDD Test Paketi:**
   - `IdempotencyAspectTest` (Unit Tests): İlk istekte metot icrası, ikinci istekte JSON cache'ten dönme, `PROCESSING` durumunda 409 fırlatma, farklı payload ile aynı key geldiğinde `IDEMPOTENCY_PAYLOAD_MISMATCH` fırlatma, metot exception fırlattığında `PROCESSING` kilidinin temizlenmesi.

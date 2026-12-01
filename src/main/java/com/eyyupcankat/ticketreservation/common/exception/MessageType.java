@@ -30,6 +30,15 @@ public enum MessageType {
     INVALID_LOCK_PARAMETER("1016",
             "Invalid distributed lock parameter: %s",
             HttpStatus.BAD_REQUEST),
+    IDEMPOTENCY_KEY_REQUIRED("1017",
+            "Idempotency-Key header is required for this operation.",
+            HttpStatus.BAD_REQUEST),
+    IDEMPOTENT_REQUEST_IN_PROGRESS("1018",
+            "A request with the same Idempotency-Key is currently being processed. Please wait.",
+            HttpStatus.CONFLICT),
+    IDEMPOTENCY_PAYLOAD_MISMATCH("1019",
+            "Idempotency-Key has already been used with a different request payload.",
+            HttpStatus.BAD_REQUEST),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),

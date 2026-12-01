@@ -1,5 +1,6 @@
 package com.eyyupcankat.ticketreservation.ticket.controller;
 
+import com.eyyupcankat.ticketreservation.common.idempotency.annotation.Idempotent;
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
@@ -62,6 +63,7 @@ public class TicketController {
      * @return oluşturulan bilet detay DTO'su
      */
     @PostMapping
+    @Idempotent
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
     public TicketResponseDto purchaseTicket(@Valid @RequestBody TicketPurchaseRequestDto requestDto) {
@@ -106,6 +108,7 @@ public class TicketController {
      * @return güncellenmiş bilet DTO'su (REFUND_PENDING)
      */
     @PostMapping("/{id}/refund")
+    @Idempotent
     @PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")
     public TicketResponseDto initiateRefund(@PathVariable UUID id) {
         return ticketService.initiateRefund(id);

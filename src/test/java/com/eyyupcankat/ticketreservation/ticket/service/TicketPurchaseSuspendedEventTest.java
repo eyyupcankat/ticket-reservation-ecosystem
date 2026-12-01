@@ -107,7 +107,7 @@ class TicketPurchaseSuspendedEventTest {
     void purchaseTicket_WhenEventSuspended_ShouldBlockPurchaseAndKeepSeatAvailable() {
         // 1. Arrange: Organizatör, Mekan, SUSPENDED Etkinlik, Koltuk ve Alıcı Müşteri
         User organizer = User.builder()
-                .email("organizer.susp@example.com")
+                .email("organizer.susp." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
@@ -182,7 +182,7 @@ class TicketPurchaseSuspendedEventTest {
     void purchaseTicket_WhenEventPublished_ShouldSucceed() {
         // 1. Arrange
         User organizer = User.builder()
-                .email("organizer.pub@example.com")
+                .email("organizer.pub." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
