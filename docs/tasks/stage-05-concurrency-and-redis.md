@@ -16,9 +16,9 @@ Bu aşamada:
    - **IDOR ve Güvenlik El Sıkışması (Security Handshake):** Yalnızca `seat.locked_by` ile `requestDto.userId` kontrolü yetmez; aktif JWT kullanıcısı (`securityService.getAuthenticatedUserId()`) ile bu kimlik eşleştirilerek yetkisiz kullanıcıların başkası adına bilet kesmesi (IDOR) engellenecektir (403 Forbidden).
    - **Tembel Süre Aşımı (Lazy Expiration):** Koltuk kilitli olsa dahi süresi dolmuşsa (`isLockExpired`) fail-secure `409 Conflict` (`SEAT_LOCK_EXPIRED`) üretilecektir.
    - **Derinlemesine Savunma (Defense-in-Depth):** Dağıtık kilit aşılsa dahi `seats` tablosundaki `@Version` alanı veritabanı seviyesindeki **son savunma hattı** olarak `OptimisticLockException` $\rightarrow$ `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) üretecektir.
-4. **AOP Tabanlı Idempotency Motoru (@Idempotent & Replay Defense):** Satın alma (`/purchase`) ve iade (`/refund`) gibi finansal işlemlerde ağ kopması veya çift tıklama kaynaklı mükerrer çekim/bilet basımını önlemek için HTTP header'ından (`Idempotency-Key`) beslenen Redis tabanlı AOP Idempotency Aspect'i geliştirilecektir.
-5. **Redisson Tabanlı Kademeli Hız Sınırlandırma (Tiered Rate Limiter with RRateLimiter):** API uç noktalarını DoS saldırılarına ve kaba kuvvet (brute-force) girişimlerine karşı korumak adına Redisson'un yerleşik Token Bucket algoritması (`RRateLimiter`) ile kademeli hız sınırlaması (Tier 1: 120 req/dk, Tier 2: 10 req/dk, Tier 3: 10 sn'de 5 req) kurgulanacak ve kota aşıldığında `429 Too Many Requests` + `X-Rate-Limit-Retry-After-Seconds` dönülecektir.
-6. **Redis Token Blacklist & Güvenli Oturum Kapatma (Logout Flow & Zombie Token Prevention):** JWT stateless yapısının en büyük zaafı olan "Token iptal edilememe" problemi; `POST /api/v1/auth/logout` ucu ile kullanıcının Access Token'ının kalan ömrü kadar Redis kara listeye alınması ve Refresh Token'ının veritabanından silinmesiyle çözülecektir.
+4. **AOP Tabanlı Idempotency Motoru (@Idempotent & Replay Defense):** Satın alma (`/purchase`) ve iade (`/refund`) gibi finansal işlemlerde ağ kopması veya çift tıklama kaynaklı mükerrer çekim/bilet basımını önlemek için HTTP header'ından (`Idempotency-Key`) beslenen; kullanıcı/endpoint kapsamlı, payload hash doğrulamalı ve hata durumunda otomatik temizlenen Redis tabanlı AOP Idempotency Aspect'i geliştirilecektir.
+5. **Redisson Tabanlı Kademeli Hız Sınırlandırma (Tiered Rate Limiter with RRateLimiter):** API uç noktalarını DoS saldırılarına ve kaba kuvvet (brute-force) girişimlerine karşı korumak adına Redisson'un yerleşik Token Bucket algoritması (`RRateLimiter`) ile kademeli hız sınırlaması (Tier 1: 120 req/dk, Tier 2: 10 req/dk, Tier 3: 10 sn'de 5 req) kurgulanacak; `JwtAuthenticationFilter` sonrasında çalışan `RateLimitFilter` ile kota aşıldığında `HandlerExceptionResolver` üzerinden `429 Too Many Requests` + `X-Rate-Limit-Retry-After-Seconds` dönülecektir.
+6. **Redis Token Blacklist & Güvenli Oturum Kapatma (Logout Flow & Zombie Token Prevention):** JWT stateless yapısının en büyük zaafı olan "Token iptal edilememe" problemi; `POST /api/v1/auth/logout` ucu ile kullanıcının Access Token'ının `jti` (JWT ID) kimliğinin kalan ömrü kadar Redis kara listeye alınması ve Refresh Token'ının veritabanından silinmesiyle çözülecektir.
 7. **Katı TDD ve Definition of Done:** Çoklu iş parçacığı (Multi-threading / `ExecutorService`), kilit yarışları (Race Condition), TTL zaman aşımı, Idempotency ve AOP testleri eksiksiz yazılacak; `./mvnw clean test` sıfır hata ile geçmeden hiçbir alt görev tamamlandı sayılmayacaktır.
 
 ---
@@ -122,22 +122,30 @@ Bu aşamada:
 ---
 
 ### Görev 5.4: AOP Tabanlı Idempotency Motoru (@Idempotent, Redis Token & Replay Defense)
-- [ ] 1. **Özel Anotasyon ve Anahtar Stratejisi:**
+- [ ] 1. **Bağımlılık ve Özel Anotasyon:**
+  - `pom.xml` dosyasına `spring-boot-starter-aop` bağımlılığının eklenmesi.
   - `common.idempotency.annotation.Idempotent`:
     - `String key() default ""` (SpEL destekli veya Header bazlı)
     - `long expireTimeMs() default 120000` (2 dakika varsayılan TTL)
 - [ ] 2. **AOP Aspect Implementasyonu (`IdempotencyAspect`):**
   - `@Aspect @Component IdempotencyAspect`:
     - HTTP Header'dan `Idempotency-Key` okunur (yoksa fail-secure: `BaseException(IDEMPOTENCY_KEY_REQUIRED)`).
-    - Redis'te `idempotency:{key}` sorgulanır:
+    - **Kullanıcı & Endpoint İzolasyonu (IDOR & Çakışma Önleme):** Redis anahtarı yalnızca header değerinden değil, kimlik ve hedef uç kapsamından üretilir:
+      `idempotency:{userId}:{httpMethod}:{requestUri}:{idempotencyKey}`
+    - **Payload Fingerprinting (SHA-256 Hash):** İstek gövdesinin / metot argümanlarının SHA-256 özeti hesaplanır ve Redis kaydında saklanır.
+    - **JSON Serileştirme (`RBucket<String>` + `ObjectMapper`):** Controller dönüş DTO'ları (`TicketResponseDto` vb.) `GlobalResponseHandler` tarafından `ControllerResponse` içine sarılmadan önce Aspect tarafından `ObjectMapper` ile JSON string olarak Redis'e yazılır; cache hit durumunda hedef tipe deserialize edilerek döndürülür (Redisson codec uyumsuzluklarına karşı tam güvence).
+    - Redis'te `idempotency:{scopedKey}` sorgulanır:
       1. Eğer durum `PROCESSING` ise: Çift tıklama / eşzamanlı tekrar isteği algılanır $\rightarrow$ `BaseException(IDEMPOTENT_REQUEST_IN_PROGRESS)` (HTTP 409 Conflict).
-      2. Eğer durum `COMPLETED` ise: Daha önce tamamlanmış işlem cevabı Redis önbelleğinden doğrudan döner (Metot gövdesi tekrar çalıştırılmaz - Zero Execution).
-      3. Eğer anahtar yoksa: Redis'e `PROCESSING` olarak yazılır (`SETNX`), hedef metot çalıştırılır, dönen yanıt `COMPLETED` olarak Redis'e kaydedilir.
+      2. Eğer durum `COMPLETED` ise:
+         - Önce saklanan payload SHA-256 hash'i ile gelen isteğin hash'i karşılaştırılır; uyuşmuyorsa fail-secure `BaseException(IDEMPOTENCY_PAYLOAD_MISMATCH)` (HTTP 400/422) fırlatılır.
+         - Eşleşiyorsa daha önce tamamlanmış işlem cevabı Redis önbelleğinden deserialize edilip doğrudan döner (Metot gövdesi tekrar çalıştırılmaz - Zero Execution).
+      3. Eğer anahtar yoksa: Redis'e `PROCESSING` durumu + payload hash'i ile atomik olarak yazılır (`trySet` / `SETNX`), hedef metot çalıştırılır, dönen yanıt `COMPLETED` olarak Redis'e kaydedilir.
+    - **Fail-Safe Hata Temizliği (`catch (Throwable ex)`):** Hedef metot çalışırken herhangi bir exception (örn. `409 SEAT_LOCK_EXPIRED` veya `400`) fırlatılırsa Redis'teki `PROCESSING` kaydı anında silinir ve hata yukarı fırlatılır (istemcinin aynı anahtarla yeniden deneyebilmesi için kilit takılı kalmaz).
 - [ ] 3. **Finansal Uçlara Entegrasyon:**
   - `POST /api/v1/tickets` (Bilet Satın Alma) ve `POST /api/v1/tickets/{id}/refund` (Bilet İade) uçlarına `@Idempotent` eklenmesi.
 - [ ] 4. **TDD Test Paketi:**
-  - `IdempotencyAspectTest` (Unit Tests): İlk istekte metot icrası, ikinci istekte cache'ten dönme, `PROCESSING` durumunda 409 fırlatma.
-  - `TicketPurchaseIdempotencyIntegrationTest`: Aynı `Idempotency-Key` ile art arda atılan 5 istekte karttan/veritabanından yalnızca 1 kez bilet kesildiğinin doğrulanması.
+  - `IdempotencyAspectTest` (Unit Tests): İlk istekte metot icrası, ikinci istekte JSON cache'ten dönme, `PROCESSING` durumunda 409 fırlatma, farklı payload ile aynı key geldiğinde `IDEMPOTENCY_PAYLOAD_MISMATCH` fırlatma, metot exception fırlattığında `PROCESSING` kilidinin temizlenmesi.
+  - `TicketPurchaseIdempotencyIntegrationTest`: Aynı `Idempotency-Key` ile art arda atılan 5 istekte karttan/veritabanından yalnızca 1 kez bilet kesildiğinin ve farklı kullanıcıların aynı key'i kullanmasının birbirini etkilemediğinin doğrulanması.
 
 ---
 
@@ -148,12 +156,13 @@ Bu aşamada:
     - `TIER_1_GENERAL`: 120 istek / dakika (Genel GET sorguları)
     - `TIER_2_MUTATION`: 10 istek / dakika (Event/Venue oluşturma, profil güncelleme)
     - `TIER_3_CRITICAL`: 10 saniyede en fazla 5 istek (Login, Purchase, Lock)
-- [ ] 2. **Filter Katmanı ve Hata Yönetimi:**
+  - **Tier Eşleştirme Kural Haritası:** Gelen isteğin HTTP metodu ve URI desenine göre (`RequestMatcher` / path+method kural tablosu) hangi `RateLimitTier` kovasına gireceği deterministik olarak belirlenir.
+- [ ] 2. **Filter Katmanı, Zincir Sırası ve Hata Yönetimi:**
   - `RateLimitFilter` (`OncePerRequestFilter`):
-    - İstek yapan kullanıcının kimliği (Authenticated ise `email`/`userId`, Anonim ise `Client IP`) üzerinden dinamik kova (`bucket:ratelimit:{tier}:{id}`) oluşturulması.
-    - Kova jetonu bittiğinde yanıt başlıklarına `X-Rate-Limit-Retry-After-Seconds` eklenmesi ve `BaseException(TOO_MANY_REQUESTS)` (`1012`, HTTP 429) dönülmesi.
+    - **Security Filter Zinciri Sırası:** `SecurityConfig` içinde **`JwtAuthenticationFilter`'dan SONRA** konumlandırılır. Böylece kimliği doğrulanmış kullanıcılar için `SecurityContextHolder` dolu olur ve kova (`bucket:ratelimit:{tier}:{id}`) Authenticated kullanıcıya (`email`/`userId`), anonim istekler için ise `Client IP` üzerine açılır.
+    - **Merkezi İstisna Delegasyonu (`HandlerExceptionResolver`):** `OncePerRequestFilter` katmanı `@RestControllerAdvice` (`GlobalExceptionHandler`) önünde çalıştığı için filter içinde doğrudan `throw new BaseException(...)` yapılmaz; `HandlerExceptionResolver` enjekte edilerek kota aşıldığında yanıt başlıklarına `X-Rate-Limit-Retry-After-Seconds` eklenir ve `handlerExceptionResolver.resolveException(request, response, null, new BaseException(MessageType.TOO_MANY_REQUESTS))` ile standart `ApiError` (`1012`, HTTP 429) dönülür.
 - [ ] 3. **TDD Test Paketi:**
-  - `RateLimiterTest` (Unit / Mockito): Kota aşımında 429 fırlatılması ve header doğrulaması.
+  - `RateLimiterTest` (Unit / Mockito): Tier eşleştirme, kota aşımında `HandlerExceptionResolver` delegasyonu (429) ve `X-Rate-Limit-Retry-After-Seconds` header doğrulaması.
   - `RateLimitIntegrationTest`: Bir istemcinin belirlenen kotayı aştığı anda 429 aldığı ve TTL süresi dolduktan sonra tekrar istek atabildiğinin testi.
 
 ---
@@ -162,16 +171,15 @@ Bu aşamada:
 - [ ] 1. **Logout REST Ucu:**
   - `POST /api/v1/auth/logout`:
     - `@PreAuthorize("isAuthenticated()")`
-    - İstekten gelen Bearer Access Token ayrıştırılır.
-    - Token'ın kalan geçerlilik süresi (Expiration Date - Current Time) hesaplanır.
-    - Redis'e `blacklist:token:{jti/token}` anahtarı ve kalan TTL ile eklenir.
+    - İstekten gelen Bearer Access Token ayrıştırılır (`JwtTokenProvider` ile `jti` (UUID) claim'i ve kalan geçerlilik süresi `Expiration Date - Current Time` çıkarılır).
+    - Ham JWT metni yerine kompakt ve güvenli `blacklist:token:{jti}` anahtarı kalan TTL süresi ile Redis'e yazılır (`JwtTokenProvider` token üretiminde halihazırda her Access Token'a benzersiz `jti` eklemektedir).
     - Kullanıcının veritabanındaki Refresh Token'ı silinir / geçersiz kılınır.
 - [ ] 2. **JwtAuthenticationFilter Entegrasyonu:**
-  - Filtreye Redis token blacklist kontrolü eklenir:
-    - Eğer token Redis kara listede mevcutsa, token imzası matematiksel olarak geçerli olsa dahi fail-secure:
+  - Filtreye Redis token blacklist kontrolü (`jti` üzerinden) eklenir:
+    - Eğer token'ın `jti` değeri Redis kara listede mevcutsa, token imzası matematiksel olarak geçerli olsa dahi fail-secure:
     - İstek doğrudan `AuthEntryPointJwt` üzerinden `401 Unauthorized` (`1008` - INVALID_TOKEN / TOKEN_REVOKED) ile reddedilir.
 - [ ] 3. **TDD Test Paketi:**
-  - `AuthServiceLogoutTest`: Token'ın kara listeye alınması ve refresh token'ın iptal edilmesi.
+  - `AuthServiceLogoutTest`: Token `jti` değerinin kalan TTL ile kara listeye alınması ve refresh token'ın iptal edilmesi.
   - `JwtAuthenticationFilterBlacklistTest`: Logout yapılmış bir token ile korumalı bir uca erişilmeye çalışıldığında 401 dönüldüğünün doğrulanması.
 
 ---
