@@ -2,10 +2,10 @@ package com.eyyupcankat.ticketreservation.ticket.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.lock.DistributedLockService;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
-import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
@@ -18,32 +18,37 @@ import com.eyyupcankat.ticketreservation.ticket.mapper.TicketMapper;
 import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
-import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.api.RBucket;
+import org.redisson.api.RedissonClient;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -67,16 +72,19 @@ class TicketServiceTest {
     private SeatRepository seatRepository;
 
     @Mock
-    private EventRepository eventRepository;
-
-    @Mock
-    private UserRepository userRepository;
-
-    @Mock
     private TicketMapper ticketMapper;
 
     @Mock
     private SecurityService securityService;
+
+    @Mock
+    private DistributedLockService distributedLockService;
+
+    @Mock
+    private TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
+
+    @Mock
+    private RedissonClient redissonClient;
 
     @InjectMocks
     private TicketServiceImpl ticketService;
@@ -156,19 +164,24 @@ class TicketServiceTest {
                 .build();
     }
 
-    // ─── purchaseTicket ───────────────────────────────────────────────────────────
+    // ─── purchaseTicket (Orchestration) ───────────────────────────────────────────
 
     @Test
-    @DisplayName("purchaseTicket: Tüm iş kuralları sağlandığında bilet başarıyla satın alınır")
-    void purchaseTicket_WhenAllConditionsMet_ShouldReturnTicketDto() {
+    @DisplayName("purchaseTicket: Dağıtık kilit altında delegate çalışır ve Redis hold key temizlenir")
+    @SuppressWarnings("unchecked")
+    void purchaseTicket_ShouldExecuteUnderDistributedLockAndDeleteHoldKey() {
         // GIVEN
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-        given(ticketRepository.save(any(Ticket.class))).willReturn(ticketEntity);
-        given(ticketMapper.toDetailedResponseDto(
-                any(Ticket.class), anyString(), any(LocalDateTime.class), anyString(), anyString()
-        )).willReturn(ticketResponseDto);
+        RBucket<Object> holdBucket = mock(RBucket.class);
+        given(seatRepository.existsById(seatId)).willReturn(true);
+        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
+        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
+                .willAnswer(invocation -> {
+                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
+                    return supplier.get();
+                });
+        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
+                .willReturn(ticketResponseDto);
+        doReturn(holdBucket).when(redissonClient).getBucket("hold:seat:" + seatId);
 
         // WHEN
         TicketResponseDto result = ticketService.purchaseTicket(purchaseRequestDto);
@@ -176,60 +189,61 @@ class TicketServiceTest {
         // THEN
         assertThat(result).isNotNull();
         assertThat(result.getStatus()).isEqualTo(TicketStatus.COMPLETED);
-        assertThat(result.getEventName()).isEqualTo("Summer Festival");
-        assertThat(result.getSeatCode()).isEqualTo("VIP-01");
-
-        // Koltuk SOLD statüsüne geçirilmiş mi?
-        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.SOLD);
-
-        verify(ticketRepository).save(any(Ticket.class));
+        verify(distributedLockService).executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class));
+        verify(purchaseTransactionDelegate).executePurchaseTransaction(purchaseRequestDto, userId, false);
+        verify(holdBucket).delete();
     }
 
     @Test
-    @DisplayName("purchaseTicket: Fiyat seat entity'den alınır (Price Tampering koruması)")
-    void purchaseTicket_ShouldUseSeatPriceNotClientPrice() {
+    @DisplayName("purchaseTicket: Delegate hata fırlattığında Redis hold key silinmez")
+    @SuppressWarnings("unchecked")
+    void purchaseTicket_WhenDelegateThrows_ShouldNotDeleteHoldKey() {
         // GIVEN
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-        given(ticketRepository.save(any(Ticket.class))).willReturn(ticketEntity);
-        given(ticketMapper.toDetailedResponseDto(
-                any(), anyString(), any(), anyString(), anyString()
-        )).willReturn(ticketResponseDto);
-
-        // ArgumentCaptor ile save'e gönderilen Ticket entity'yi yakalıyoruz
-        ArgumentCaptor<Ticket> ticketCaptor = ArgumentCaptor.forClass(Ticket.class);
-
-        // WHEN
-        ticketService.purchaseTicket(purchaseRequestDto);
-
-        // THEN: Ticket entity'deki fiyat seat'ten gelmeli (500.00), DTO'dan değil
-        verify(ticketRepository).save(ticketCaptor.capture());
-        Ticket capturedTicket = ticketCaptor.getValue();
-        assertThat(capturedTicket.getPurchasePrice()).isEqualByComparingTo(BigDecimal.valueOf(500.00));
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: Kullanıcı bulunamazsa USER_NOT_FOUND fırlatılır")
-    void purchaseTicket_WhenUserNotFound_ShouldThrowBaseException() {
-        // GIVEN
-        given(userRepository.findById(userId)).willReturn(Optional.empty());
+        given(seatRepository.existsById(seatId)).willReturn(true);
+        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
+        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
+                .willAnswer(invocation -> {
+                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
+                    return supplier.get();
+                });
+        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
+                .willThrow(new BaseException(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE, "VIP-01", "AVAILABLE"));
 
         // WHEN + THEN
         assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.USER_NOT_FOUND));
+                        .isEqualTo(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE));
 
-        verify(ticketRepository, never()).save(any());
+        verify(redissonClient, never()).getBucket(anyString());
     }
 
     @Test
-    @DisplayName("purchaseTicket: Koltuk bulunamazsa SEAT_NOT_FOUND fırlatılır")
-    void purchaseTicket_WhenSeatNotFound_ShouldThrowBaseException() {
+    @DisplayName("purchaseTicket: seatId null olduğunda dağıtık kilit açılmadan INVALID_LOCK_PARAMETER fırlatılır")
+    @SuppressWarnings("unchecked")
+    void purchaseTicket_WhenSeatIdNull_ShouldThrowInvalidLockParameter() {
         // GIVEN
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.empty());
+        TicketPurchaseRequestDto invalidRequest = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(null)
+                .eventId(eventId)
+                .build();
+
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.purchaseTicket(invalidRequest))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.INVALID_LOCK_PARAMETER));
+
+        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
+    }
+
+    @Test
+    @DisplayName("purchaseTicket: Veritabanında olmayan seatId için dağıtık kilit açılmadan SEAT_NOT_FOUND fırlatılır")
+    @SuppressWarnings("unchecked")
+    void purchaseTicket_WhenSeatDoesNotExist_ShouldThrowSeatNotFoundWithoutLocking() {
+        // GIVEN
+        given(seatRepository.existsById(seatId)).willReturn(false);
 
         // WHEN + THEN
         assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
@@ -237,92 +251,7 @@ class TicketServiceTest {
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.SEAT_NOT_FOUND));
 
-        verify(ticketRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: Etkinlik bulunamazsa EVENT_NOT_FOUND fırlatılır")
-    void purchaseTicket_WhenEventNotFound_ShouldThrowBaseException() {
-        // GIVEN
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.empty());
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_NOT_FOUND));
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: SUSPENDED durumundaki etkinliğe bilet satılamaz → EVENT_NOT_AVAILABLE_FOR_PURCHASE (409)")
-    void purchaseTicket_WhenEventSuspended_ShouldThrowConflictException() {
-        // GIVEN
-        eventEntity.setStatus(EventStatus.SUSPENDED);
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE));
-
-        verify(ticketRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: DRAFT durumundaki etkinliğe bilet satılamaz → EVENT_NOT_AVAILABLE_FOR_PURCHASE (409)")
-    void purchaseTicket_WhenEventDraft_ShouldThrowConflictException() {
-        // GIVEN
-        eventEntity.setStatus(EventStatus.DRAFT);
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE));
-
-        verify(ticketRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: LOCKED koltuk için SEAT_NOT_ELIGIBLE_FOR_LOCK fırlatılır (Çift Tıklama Senaryosu)")
-    void purchaseTicket_WhenSeatIsLocked_ShouldThrowBaseException() {
-        // GIVEN: Başkası ödeme ekranında (koltuk LOCKED)
-        seatEntity.setStatus(SeatStatus.LOCKED);
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.SEAT_NOT_ELIGIBLE_FOR_LOCK));
-
-        verify(ticketRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: SOLD koltuk için SEAT_ALREADY_RESERVED fırlatılır")
-    void purchaseTicket_WhenSeatIsSold_ShouldThrowBaseException() {
-        // GIVEN: Koltuk zaten satıldı
-        seatEntity.setStatus(SeatStatus.SOLD);
-        given(userRepository.findById(userId)).willReturn(Optional.of(userEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.SEAT_ALREADY_RESERVED));
+        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
     }
 
     // ─── getTicketById ────────────────────────────────────────────────────────────

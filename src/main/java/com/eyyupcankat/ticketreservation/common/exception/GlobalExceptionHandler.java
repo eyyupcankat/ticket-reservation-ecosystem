@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.common.exception;
 
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -124,12 +125,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(messageType.getHttpStatus()).body(error);
     }
 
-    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    /**
+     * Veritabanı seviyesinde Optimistic Locking (@Version) çakışmalarını yakalar.
+     *
+     * <p>Hem Spring'in {@link ObjectOptimisticLockingFailureException} sarmalayıcısını hem de
+     * doğrudan JPA {@link OptimisticLockException} istisnasını tek merkezden
+     * {@link MessageType#CONCURRENCY_OPTIMISTIC_LOCK} (4004, HTTP 409 Conflict) yanıtına dönüştürür.
+     */
+    @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class})
     public ResponseEntity<ApiError<String>> handleOptimisticLockException(
-            ObjectOptimisticLockingFailureException ex, HttpServletRequest request) {
+            Exception ex, HttpServletRequest request) {
 
         MessageType messageType = MessageType.CONCURRENCY_OPTIMISTIC_LOCK;
-        String resourceName = ex.getPersistentClassName() != null ? ex.getPersistentClassName() : "resource";
+        String resourceName = "resource";
+        if (ex instanceof ObjectOptimisticLockingFailureException oolfe && oolfe.getPersistentClassName() != null) {
+            resourceName = oolfe.getPersistentClassName();
+        }
         String message = String.format(messageType.getMessage(), resourceName);
 
         log.warn("Optimistic lock conflict on path [{}] for entity [{}]: {}", request.getRequestURI(), resourceName,

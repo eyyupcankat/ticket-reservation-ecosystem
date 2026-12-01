@@ -80,14 +80,14 @@ Bu aşamada:
 ---
 
 ### Görev 5.3: Bilet Satın Alma - Kilit El Sıkışması, Katı Rezervasyon ve Derinlemesine Savunma (Purchase Handshake & Defense-in-Depth Concurrency)
-- [ ] 1. **Mimari İzolasyon & Transaction-Lock Scope (TicketPurchaseTransactionDelegate):**
+- [x] 1. **Mimari İzolasyon & Transaction-Lock Scope (TicketPurchaseTransactionDelegate):**
   - Spring `@Transactional` sınırının dağıtık kilit dışında kalması mimari anti-pattern'ini önlemek için `ticket.service.TicketPurchaseTransactionDelegate` izole bileşeni oluşturulur.
   - `TicketServiceImpl.purchaseTicket` orkestrasyonu:
     - Redisson Mutex (`lock:seat:{seatId}`) `DistributedLockService` ile alınır.
     - `ticketPurchaseTransactionDelegate.executePurchaseTransaction(...)` çağrılarak `@Transactional` sınırında DB işlemleri yapılır.
     - İşlem commit edildikten sonra Redis'teki `hold:seat:{seatId}` anahtarı silinir.
     - `finally` bloğunda Redisson Mutex serbest bırakılır (Fail-Secure).
-- [ ] 2. **Katı Rezervasyon Modeli ve Güvenlik El Sıkışması (Strict Hold-Before-Purchase & Security Handshake):**
+- [x] 2. **Katı Rezervasyon Modeli ve Güvenlik El Sıkışması (Strict Hold-Before-Purchase & Security Handshake):**
   - **Katı Kural (Hold-Before-Purchase):**
     - Koltuk `AVAILABLE` ise: Doğrudan satın alma kesinlikle YASAKTIR. Fail-secure `400 Bad Request` / `409 Conflict` (`SEAT_NOT_LOCKED_FOR_PURCHASE` / `4010`) fırlatılır. Kullanıcının önce `POST /api/v1/seats/{id}/lock` adımını tamamlaması şarttır.
     - Koltuk `SOLD` veya `BLOCKED` ise: Fail-secure `409 Conflict` (`SEAT_ALREADY_RESERVED`).
@@ -101,12 +101,12 @@ Bu aşamada:
       - Koltuk State Pattern ile `LOCKED` $\rightarrow$ `SOLD` yapılır.
       - `lockedBy` ve `lockExpiresAt` temizlenir (`null`).
       - Bilet basılır (`TicketStatus.COMPLETED`).
-- [ ] 3. **Optimistic Locking Güvencesi ve Son Savunma Hattı (@Version):**
+- [x] 3. **Optimistic Locking Güvencesi ve Son Savunma Hattı (@Version):**
   - `Seat.java` varlığındaki `@Version private Long version;` alanının Hibernate `WHERE id = ? AND version = ?` sorgusu ile son savunma hattı (Defense-in-Depth) olarak çalışması.
   - Olası bir Redis kesintisi, ağ gecikmesi veya kilit aşımı durumunda dağıtık kilit katmanı aşılsa dahi veritabanı seviyesinde `OptimisticLockException` fırlatılır.
   - `GlobalExceptionHandler`:
     - `ObjectOptimisticLockingFailureException` veya `OptimisticLockException` yakalandığında `MessageType.CONCURRENCY_OPTIMISTIC_LOCK` (`4004`, HTTP 409 Conflict) standart hata formatına dönüştürülmesi.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `TicketServicePurchaseTest` (Unit Tests):
     - Katı rezervasyon kuralı: AVAILABLE koltuğa doğrudan satın alma denemesinde `SEAT_NOT_LOCKED_FOR_PURCHASE` (400) doğrulaması.
     - Süresi dolmuş kilitte (`isLockExpired`) `SEAT_LOCK_EXPIRED` (409) doğrulaması.
@@ -143,7 +143,7 @@ Bu aşamada:
     - **Fail-Safe Hata Temizliği (`catch (Throwable ex)`):** Hedef metot çalışırken herhangi bir exception (örn. `409 SEAT_LOCK_EXPIRED` veya `400`) fırlatılırsa Redis'teki `PROCESSING` kaydı anında silinir ve hata yukarı fırlatılır (istemcinin aynı anahtarla yeniden deneyebilmesi için kilit takılı kalmaz).
 - [ ] 3. **Finansal Uçlara Entegrasyon:**
   - `POST /api/v1/tickets` (Bilet Satın Alma) ve `POST /api/v1/tickets/{id}/refund` (Bilet İade) uçlarına `@Idempotent` eklenmesi.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `IdempotencyAspectTest` (Unit Tests): İlk istekte metot icrası, ikinci istekte JSON cache'ten dönme, `PROCESSING` durumunda 409 fırlatma, farklı payload ile aynı key geldiğinde `IDEMPOTENCY_PAYLOAD_MISMATCH` fırlatma, metot exception fırlattığında `PROCESSING` kilidinin temizlenmesi.
   - `TicketPurchaseIdempotencyIntegrationTest`: Aynı `Idempotency-Key` ile art arda atılan 5 istekte karttan/veritabanından yalnızca 1 kez bilet kesildiğinin ve farklı kullanıcıların aynı key'i kullanmasının birbirini etkilemediğinin doğrulanması.
 

@@ -64,6 +64,9 @@ public enum MessageType {
     SEAT_UNLOCK_FORBIDDEN("4010",
             "You are not authorized to unlock seat '%s'. Only the reserving user or an admin can unlock it.",
             HttpStatus.FORBIDDEN),
+    SEAT_NOT_LOCKED_FOR_PURCHASE("4011",
+            "Seat '%s' must be locked before purchase. Current status: %s.",
+            HttpStatus.BAD_REQUEST),
 
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),

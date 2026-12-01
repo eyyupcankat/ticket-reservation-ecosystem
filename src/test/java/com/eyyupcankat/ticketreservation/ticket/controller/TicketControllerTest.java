@@ -21,6 +21,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -214,6 +215,66 @@ class TicketControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.errorCode", is("2000")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets: Kilitlenmemiş (AVAILABLE) koltuk için 400 Bad Request (SEAT_NOT_LOCKED_FOR_PURCHASE) döner")
+    void purchaseTicket_WhenSeatNotLocked_ShouldReturn400() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
+                .willThrow(new BaseException(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE, "A-12", "AVAILABLE"));
+
+        mockMvc.perform(post("/api/v1/tickets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("4011")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets: IDOR ihlali durumunda 403 Forbidden döner")
+    void purchaseTicket_WhenIdorViolation_ShouldReturn403() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
+                .willThrow(new BaseException(MessageType.ACCESS_DENIED));
+
+        mockMvc.perform(post("/api/v1/tickets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.errorCode", is("1005")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets: Optimistic Locking çakışmasında 409 Conflict (CONCURRENCY_OPTIMISTIC_LOCK) döner")
+    void purchaseTicket_WhenOptimisticLockConflict_ShouldReturn409() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .build();
+
+        given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
+                .willThrow(new ObjectOptimisticLockingFailureException("Seat", seatId));
+
+        mockMvc.perform(post("/api/v1/tickets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("4004")));
     }
 
     // ─── GET /api/v1/tickets/{id} ────────────────────────────────────────────────
