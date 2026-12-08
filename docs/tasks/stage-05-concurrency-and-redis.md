@@ -150,7 +150,7 @@ Bu aşamada:
 ---
 
 ### Görev 5.5: Redisson Tabanlı Kademeli Hız Sınırlandırma (Tiered Rate Limiter with Redisson RRateLimiter)
-- [ ] 1. **Rate Limiting Mimarisi, DIP Soyutlaması & Redisson RRateLimiter:**
+- [x] 1. **Rate Limiting Mimarisi, DIP Soyutlaması & Redisson RRateLimiter:**
   - Ekstra harici kütüphane bağımlılığı olmaksızın Redisson'un yerleşik `RRateLimiter` (Token Bucket) motorunun kullanılması.
   - **DIP ve Test İzolasyonu (`RateLimitService`):** `common.ratelimit.RateLimitService` arayüzü ve `RedissonRateLimitServiceImpl` implementasyonu oluşturulur. Bu sayede `RateLimitFilter` doğrudan `RedissonClient`'a bağımlı olmaz ve `@WebMvcTest` slice testlerinde kolayca mock'lanabilir.
   - `common.ratelimit.RateLimitTier` enum:
@@ -162,13 +162,13 @@ Bu aşamada:
     - `TIER_3_CRITICAL`: `POST /api/v1/auth/login`, `POST /api/v1/auth/register`, `POST /api/v1/auth/refresh`, `POST /api/v1/tickets`, `POST /api/v1/tickets/*/refund`, `POST /api/v1/seats/*/lock`, `POST /api/v1/seats/*/unlock`.
     - `TIER_2_MUTATION`: Yukarıdaki kritik uçlarla eşleşmeyen tüm `POST`, `PUT`, `PATCH`, `DELETE` istekleri (yeni eklenecek uçların korumasız kalmaması için varsayılan mutasyon kovası).
     - `TIER_1_GENERAL`: Eşleşmeyen tüm `GET` istekleri.
-- [ ] 2. **Filter Katmanı, Zincir Sırası, Double-Execution Önlemi ve Hata Yönetimi:**
+- [x] 2. **Filter Katmanı, Zincir Sırası, Double-Execution Önlemi ve Hata Yönetimi:**
   - `RateLimitFilter` (`OncePerRequestFilter`):
     - **Hariç Tutulan İstekler (`shouldNotFilter`):** `OPTIONS` (CORS pre-flight), `/swagger-ui/**`, `/v3/api-docs/**` ve `/swagger-ui.html` istekleri gereksiz kota tüketmemesi için rate limit dışında tutulur.
     - **Double-Filter Execution Önlemi:** `RateLimitFilter`'ın hem Servlet Container hem Security Filter Chain tarafından iki kez çalıştırılıp tek istekte 2 kota düşmesini engellemek için `FilterRegistrationBean<RateLimitFilter>` ile `registration.setEnabled(false)` yapılır (veya `@Component` kullanılmadan yalnızca `SecurityConfig` içinde yönetilir).
     - **Security Filter Zinciri Sırası:** `SecurityConfig` içinde **`JwtAuthenticationFilter`'dan SONRA** konumlandırılır. Kimliği doğrulanmış kullanıcılar için kova anahtarı (`bucket:ratelimit:{tier}:{id}`) `Authentication.getName()` (email) üzerinden, anonim istekler için ise IP spoofing'i önlemek adına `X-Forwarded-For` yerine `request.getRemoteAddr()` üzerinden açılır.
     - **Merkezi İstisna Delegasyonu (`HandlerExceptionResolver`):** `OncePerRequestFilter` katmanı `@RestControllerAdvice` (`GlobalExceptionHandler`) önünde çalıştığı için filter içinde doğrudan `throw new BaseException(...)` yapılmaz; `HandlerExceptionResolver` enjekte edilerek kota aşıldığında yanıt başlıklarına `X-Rate-Limit-Retry-After-Seconds` eklenir ve `handlerExceptionResolver.resolveException(request, response, null, new BaseException(MessageType.TOO_MANY_REQUESTS))` ile standart `ApiError` (`1012`, HTTP 429) dönülür.
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `RateLimitServiceTest` / `RateLimitFilterTest` (Unit / Mockito): Tier eşleştirme (login/register/refresh/tickets/lock $\rightarrow$ Tier 3, diğer mutasyonlar $\rightarrow$ Tier 2, GET $\rightarrow$ Tier 1), `shouldNotFilter` (OPTIONS/Swagger), `getRemoteAddr()` kimlik ayrımı, kota aşımında `HandlerExceptionResolver` delegasyonu (429) ve `X-Rate-Limit-Retry-After-Seconds` header doğrulaması.
   - `RateLimitIntegrationTest`: Bir istemcinin belirlenen kotayı aştığı anda 429 aldığı ve pencere süresi dolduktan sonra tekrar istek atabildiğinin gerçek Redis üzerinde testi.
 
@@ -187,7 +187,7 @@ Bu aşamada:
     1. Token'ın `jti` değeri `blacklist:token:{jti}` içinde mevcutsa, veya
     2. Kullanıcının `blacklist:user:{email}:revoked_before` kaydı varsa ve token'ın `iat` (Issued-At) zamanı `revoked_before` değerinden küçük/eşitse (`iat <= revoked_before`),
     - Token imzası matematiksel olarak geçerli olsa dahi fail-secure olarak reddedilir (`401 Unauthorized` - `1008` `INVALID_TOKEN` / `TOKEN_REVOKED`).
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `AuthServiceLogoutTest`: Token `jti` değerinin kalan TTL ile kara listeye alınması, `revoked_before` zaman damgasının Redis'e yazılması ve logout sonrası eski Refresh Token ile `/api/v1/auth/refresh` çağrısının 401 ile reddedilmesi.
   - `JwtAuthenticationFilterBlacklistTest`: Logout yapılmış bir Access Token (`jti` veya `iat <= revoked_before`) ile korumalı bir uca erişilmeye çalışıldığında 401 dönüldüğünün doğrulanması.
 

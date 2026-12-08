@@ -254,7 +254,7 @@ com.eyyupcankat.ticketreservation
 * [x] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
 * [x] **5.3 Bilet Satın Alma - Kilit El Sıkışması, Katı Rezervasyon ve Optimistic Locking (ve Race Condition Testleri):** Katı rezervasyon kuralı (Hold-Before-Purchase), `TicketPurchaseTransactionDelegate` ile kilit izolasyonu, IDOR güvenlik doğrulaması, `@Version` Optimistic Locking ve eşzamanlı çift istek testlerinin yazılması.
 * [x] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
-* [ ] **5.5 Kademeli Rate Limiting (Redisson RRateLimiter):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin, TTL yönetiminin ve 429 Too Many Requests testlerinin yazılması.
+* [x] **5.5 Kademeli Rate Limiting (Redisson RRateLimiter):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin, TTL yönetiminin ve 429 Too Many Requests testlerinin yazılması.
 * [ ] **5.6 Redis Token Blacklist & Güvenli Çıkış (Logout Flow):** `POST /api/v1/auth/logout` ucu ile Access Token `jti` değerinin kara listeye alınması, `blacklist:user:{email}:revoked_before` zaman damgası ile eski Access/Refresh token'ların geçersiz kılınması ve `JwtAuthenticationFilter` üzerinde zombie token engelleme testleri.
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)

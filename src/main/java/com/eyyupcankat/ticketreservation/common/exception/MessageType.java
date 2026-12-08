@@ -18,6 +18,7 @@ public enum MessageType {
             HttpStatus.FORBIDDEN),
     INVALID_REFRESH_TOKEN("1010", "Invalid, expired, or malformed refresh token: %s", HttpStatus.UNAUTHORIZED),
     ACCOUNT_SUSPENDED("1011", "Account has been suspended. Please contact customer support.", HttpStatus.FORBIDDEN),
+    TOO_MANY_REQUESTS("1012", "Too many requests. Please try again in %d seconds.", HttpStatus.TOO_MANY_REQUESTS),
     DISTRIBUTED_LOCK_ACQUISITION_FAILED("1013",
             "Could not acquire distributed lock for resource '%s' within %d ms. Please try again.",
             HttpStatus.CONFLICT),

@@ -1,9 +1,15 @@
 package com.eyyupcankat.ticketreservation.common.security.config;
 
+import com.eyyupcankat.ticketreservation.common.ratelimit.RateLimitFilter;
+import com.eyyupcankat.ticketreservation.common.ratelimit.RateLimitService;
 import com.eyyupcankat.ticketreservation.common.security.handler.AuthEntryPointJwt;
 import com.eyyupcankat.ticketreservation.common.security.handler.CustomAccessDeniedHandler;
 import com.eyyupcankat.ticketreservation.common.security.jwt.JwtAuthenticationFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -25,6 +31,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.util.List;
 
@@ -93,9 +100,51 @@ import java.util.List;
 public class SecurityConfig {
 
         private final JwtAuthenticationFilter jwtAuthenticationFilter;
+        private final ObjectProvider<RateLimitFilter> rateLimitFilterProvider;
         private final AuthEntryPointJwt authEntryPointJwt;
         private final CustomAccessDeniedHandler accessDeniedHandler;
         private final CorsProperties corsProperties;
+
+        /**
+         * {@link RateLimitService} bean'i mevcut olduğunda {@link RateLimitFilter} bean'ini oluşturur.
+         *
+         * <p>{@code @Component} yerine {@code @Configuration} içinde {@code @ConditionalOnBean(RateLimitService.class)}
+         * ile tanımlanması sayesinde, {@code RateLimitService} içermeyen {@code @WebMvcTest} slice testleri
+         * (örn. {@code SecurityRbacTest}, {@code SecurityHeadersTest}) bağımlılık hatası vermeden çalışır.
+         *
+         * @param rateLimitService         Dağıtık hız sınırlandırma servisi
+         * @param handlerExceptionResolver Merkezi istisna çözümleyici
+         * @return Yapılandırılmış {@link RateLimitFilter}
+         */
+        @Bean
+        @ConditionalOnBean(RateLimitService.class)
+        public RateLimitFilter rateLimitFilter(
+                        RateLimitService rateLimitService,
+                        @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) {
+                return new RateLimitFilter(rateLimitService, handlerExceptionResolver);
+        }
+
+        /**
+         * {@link RateLimitFilter}'ın Spring Boot Servlet Container tarafından otomatik olarak
+         * genel filtre zincirine kaydedilmesini devre dışı bırakır.
+         *
+         * <p><b>Neden Gereklidir? (Double-Filter Execution Önlemi):</b>
+         * {@code @Bean} olarak tanımlanan {@code OncePerRequestFilter} nesneleri hem Servlet
+         * Container hem de {@link SecurityFilterChain} tarafından iki kez çalıştırılabilir.
+         * Bu durum tek bir HTTP isteğinde Redisson kotasından 2 token düşmesine ve güvenlik zinciri
+         * öncesinde kimlik bilgisi olmadan çalışmasına yol açar. {@code setEnabled(false)} ile
+         * filtrenin yalnızca {@code JwtAuthenticationFilter} sonrasında çalışması garanti edilir.
+         *
+         * @param rateLimitFilter Devre dışı bırakılacak servlet kayıt filtresi
+         * @return Servlet otomatik kaydı kapatılmış {@link FilterRegistrationBean}
+         */
+        @Bean
+        @ConditionalOnBean(RateLimitFilter.class)
+        public FilterRegistrationBean<RateLimitFilter> rateLimitFilterRegistration(RateLimitFilter rateLimitFilter) {
+                FilterRegistrationBean<RateLimitFilter> registration = new FilterRegistrationBean<>(rateLimitFilter);
+                registration.setEnabled(false);
+                return registration;
+        }
 
         /**
          * Parolaları tek yönlü (one-way) hash'lemek ve doğrulamak için 12 döngülü
@@ -257,6 +306,12 @@ public class SecurityConfig {
 
                                 // 7. JWT Filtresi
                                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+                // 8. Kademeli Hız Sınırlandırma (Rate Limit) Filtresi:
+                // JwtAuthenticationFilter'dan SONRA çalışarak kimliği doğrulanmış kullanıcının
+                // SecurityContext bilgisini okuyabilir. ObjectProvider ile slice test uyumluluğu korunur.
+                rateLimitFilterProvider.ifAvailable(rateLimitFilter ->
+                                http.addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class));
 
                 return http.build();
         }
