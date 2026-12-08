@@ -18,8 +18,15 @@ Bu aşamada:
    - **Derinlemesine Savunma (Defense-in-Depth):** Dağıtık kilit aşılsa dahi `seats` tablosundaki `@Version` alanı veritabanı seviyesindeki **son savunma hattı** olarak `OptimisticLockException` $\rightarrow$ `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) üretecektir.
 4. **AOP Tabanlı Idempotency Motoru (@Idempotent & Replay Defense):** Satın alma (`/purchase`) ve iade (`/refund`) gibi finansal işlemlerde ağ kopması veya çift tıklama kaynaklı mükerrer çekim/bilet basımını önlemek için HTTP header'ından (`Idempotency-Key`) beslenen; kullanıcı/endpoint kapsamlı, payload hash doğrulamalı ve hata durumunda otomatik temizlenen Redis tabanlı AOP Idempotency Aspect'i geliştirilecektir.
 5. **Redisson Tabanlı Kademeli Hız Sınırlandırma (Tiered Rate Limiter with RRateLimiter):** API uç noktalarını DoS saldırılarına ve kaba kuvvet (brute-force) girişimlerine karşı korumak adına Redisson'un yerleşik Token Bucket algoritması (`RRateLimiter`) ile kademeli hız sınırlaması (Tier 1: 120 req/dk, Tier 2: 10 req/dk, Tier 3: 10 sn'de 5 req) kurgulanacak; `RateLimitService` arayüzü (DIP) arkasında izole edilip, `JwtAuthenticationFilter` sonrasında çalışan `RateLimitFilter` ile kota aşıldığında `HandlerExceptionResolver` üzerinden `429 Too Many Requests` + `X-Rate-Limit-Retry-After-Seconds` dönülecektir.
-6. **Redis Token Blacklist & Güvenli Oturum Kapatma (Logout Flow & Zombie Token Prevention):** JWT stateless yapısının en büyük zaafı olan "Token iptal edilememe" problemi; `POST /api/v1/auth/logout` ucu ile kullanıcının Access Token'ının `jti` (JWT ID) kimliğinin kalan ömrü kadar `blacklist:token:{jti}` kara listesine alınması **ve** kullanıcı bazlı `blacklist:user:{email}:revoked_before` zaman damgasının Refresh Token ömrü kadar Redis'e yazılmasıyla çözülecektir. Böylece `iat < revoked_before` olan tüm eski Access ve Refresh Token'lar (`refresh` ucu dahil) veritabanında ekstra tablo tutmadan anında geçersiz kılınacaktır.
-7. **Katı TDD ve Definition of Done:** Çoklu iş parçacığı (Multi-threading / `ExecutorService`), kilit yarışları (Race Condition), TTL zaman aşımı, Idempotency ve AOP testleri eksiksiz yazılacak; `./mvnw clean test` sıfır hata ile geçmeden hiçbir alt görev tamamlandı sayılmayacaktır.
+6. **Redis Token Blacklist & Güvenli Oturum Kapatma (Single-Device & Global Logout Flow):** JWT stateless yapısının en büyük zaafı olan "Token iptal edilememe" problemi iki ayrı senaryo ile çözülür:
+   - *Tek Cihaz Çıkışı (`POST /api/v1/auth/logout`):* Header'daki Access Token `jti` ve gövdeden (`LogoutRequestDto`) alınan, aktif kullanıcıya aitliği doğrulanan Refresh Token `jti` değerleri kendi kalan ömürleri kadar `blacklist:token:{jti}` anahtarıyla Redis'e yazılır; diğer cihazlardaki oturumlar etkilenmez.
+   - *Tüm Cihazlardan Çıkış (`POST /api/v1/auth/logout-all`):* Mevcut Access Token `jti` kara listeye alınır **ve** `blacklist:user:{email}:revoked_before` anahtarı **epoch saniye** (`Instant.now().getEpochSecond()`) olarak Refresh Token ömrü kadar TTL ile Redis'e yazılır. Doğrulamada katı küçüktür (`iatEpochSecond < revokedBeforeEpochSecond`) kullanılarak JWT saniye çözünürlüğü kaynaklı anlık yeniden giriş (same-second re-login) bug'ı önlenir.
+7. **Redis Dayanıklılık, Hızlı Ön-Eleme ve Dağıtık Zamanlayıcı Sertleştirme (Resilience & Hardening):**
+   - `hold:seat:{seatId}` anahtarının `SeatLockServiceImpl.lockSeat` başında O(1) Fast-Fail kalkanı olarak aktifleştirilmesi.
+   - `SeatLockExpirationScheduler` için `DistributedLockService` tabanlı leader-only dağıtık kilit koruması.
+   - Redis kesintilerinde (`RedisException`) hem `GlobalExceptionHandler` hem de `RateLimitFilter` / `JwtAuthenticationFilter` katmanlarında fail-closed `503 Service Unavailable` (`MessageType.SERVICE_UNAVAILABLE`) yanıtı dönülmesi.
+8. **Redis Okuma Önbelleği (Read Caching — Cache-Aside & Invalidation):** Yüksek okuma trafiği alan ve görece seyrek değişen `Event` ve `Venue` detay sorguları için TTL destekli `@Cacheable` + mutasyonlarda `@CacheEvict` ile veritabanı yükünün azaltılması (hızla değişen `Seat` durumu bilinçli olarak cache dışı bırakılır).
+9. **Katı TDD ve Definition of Done:** Çoklu iş parçacığı (Multi-threading / `ExecutorService`), kilit yarışları (Race Condition), TTL zaman aşımı, Idempotency, AOP, Fail-Closed 503 ve Cache Invalidation testleri eksiksiz yazılacak; `./mvnw clean test` sıfır hata ile geçmeden hiçbir alt görev tamamlandı sayılmayacaktır.
 
 ---
 
@@ -174,32 +181,79 @@ Bu aşamada:
 
 ---
 
-### Görev 5.6: Redis Token Blacklist ve Güvenli Oturum Kapatma (Logout Flow & Zombie Token Prevention)
-- [ ] 1. **SecurityConfig & Logout REST Ucu:**
-  - **SecurityConfig Güncellemesi:** `SecurityConfig` içindeki genel `.requestMatchers("/api/v1/auth/**").permitAll()` kuralından **önce** `.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()` kuralı tanımlanır (böylece token'sız logout istekleri doğrudan `AuthEntryPointJwt` ile 401 alır).
-  - `POST /api/v1/auth/logout`:
+### Görev 5.6: Redis Token Blacklist ve Güvenli Oturum Kapatma (Single-Device & Global Logout Flow)
+- [ ] 1. **SecurityConfig, DTO & Logout REST Uçları:**
+  - **SecurityConfig Güncellemesi:** `SecurityConfig` içindeki genel `.requestMatchers("/api/v1/auth/**").permitAll()` kuralından **önce** `.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated()` kuralı tanımlanır (token'sız istekler doğrudan `AuthEntryPointJwt` ile 401 alır).
+  - **`JwtTokenProvider` `jti` Güvencesi:** Üretilen tüm Access ve Refresh Token'ların benzersiz `jti` (`UUID.randomUUID().toString()`) claim'i taşıdığı garanti edilir; `jti` eksik/boş token'lar fail-secure reddedilir.
+  - **`POST /api/v1/auth/logout` (Tek Cihazdan Çıkış):**
     - `@PreAuthorize("isAuthenticated()")`
-    - İstekten gelen Bearer Access Token ayrıştırılır (`JwtTokenProvider` ile `jti` (UUID), `subject` (email) ve kalan geçerlilik süresi `Expiration Date - Current Time` çıkarılır).
-    - Ham JWT metni yerine kompakt `blacklist:token:{jti}` anahtarı kalan Access Token TTL süresi ile Redis'e yazılır.
-    - **Stateless Refresh & Çoklu Oturum Koruması (`revoked_before`):** Projede Refresh Token'lar veritabanında saklanmadığı için, logout anında `blacklist:user:{email}:revoked_before` anahtarı da mevcut zaman damgası (`Instant.now().toEpochMilli()`) ve Refresh Token ömrü (`refreshExpirationMs`) kadar TTL ile Redis'e yazılır.
-- [ ] 2. **JwtAuthenticationFilter & Refresh Akışı Entegrasyonu:**
-  - `JwtAuthenticationFilter` (Access Token doğrulaması) ve `AuthServiceImpl.refreshToken` (Refresh Token doğrulaması) adımlarına Redis blacklist kontrolleri eklenir:
-    1. Token'ın `jti` değeri `blacklist:token:{jti}` içinde mevcutsa, veya
-    2. Kullanıcının `blacklist:user:{email}:revoked_before` kaydı varsa ve token'ın `iat` (Issued-At) zamanı `revoked_before` değerinden küçük/eşitse (`iat <= revoked_before`),
-    - Token imzası matematiksel olarak geçerli olsa dahi fail-secure olarak reddedilir (`401 Unauthorized` - `1008` `INVALID_TOKEN` / `TOKEN_REVOKED`).
-- [x] 3. **TDD Test Paketi:**
-  - `AuthServiceLogoutTest`: Token `jti` değerinin kalan TTL ile kara listeye alınması, `revoked_before` zaman damgasının Redis'e yazılması ve logout sonrası eski Refresh Token ile `/api/v1/auth/refresh` çağrısının 401 ile reddedilmesi.
-  - `JwtAuthenticationFilterBlacklistTest`: Logout yapılmış bir Access Token (`jti` veya `iat <= revoked_before`) ile korumalı bir uca erişilmeye çalışıldığında 401 dönüldüğünün doğrulanması.
+    - Request body (`LogoutRequestDto`): `refreshToken` (`@NotBlank`).
+    - Header'daki Bearer Access Token'dan `jti`, `subject` (email) ve kalan geçerlilik süresi çıkarılarak `blacklist:token:{accessJti}` anahtarı kalan TTL kadar Redis'e yazılır.
+    - Body'den gelen `refreshToken` doğrulanır (token tipi `REFRESH` ve `subject == authenticatedUserEmail` kontrolü ile IDOR koruması sağlanır); `jti` değeri kalan ömrü kadar `blacklist:token:{refreshJti}` olarak Redis'e yazılır.
+    - Kullanıcının diğer cihazlardaki aktif oturumları etkilenmez.
+  - **`POST /api/v1/auth/logout-all` (Tüm Cihazlardan Çıkış / Global Logout):**
+    - `@PreAuthorize("isAuthenticated()")`
+    - Mevcut Access Token `jti` değeri kalan TTL kadar `blacklist:token:{accessJti}` olarak Redis'e yazılır.
+    - `blacklist:user:{email}:revoked_before` anahtarı **epoch saniye** (`Instant.now().getEpochSecond()`) değeri ve Refresh Token ömrü (`refreshExpirationMs`) kadar TTL ile Redis'e yazılır (Aşama 6.7'deki şifre değişikliği/sıfırlama akışlarında da yeniden kullanılabilir).
+- [ ] 2. **TokenBlacklistService, `JwtAuthenticationFilter` & Refresh Akışı Entegrasyonu:**
+  - DIP prensibi gereği `TokenBlacklistService` arayüzü ve `RedisTokenBlacklistServiceImpl` implementasyonu oluşturulur (`@WebMvcTest` ve unit test izolasyonu için).
+  - `JwtAuthenticationFilter` (Access Token doğrulaması) ve `AuthServiceImpl.refreshToken` (Refresh Token doğrulaması) adımlarına şu kontroller eklenir:
+    1. Token'ın `jti` değeri `blacklist:token:{jti}` içinde mevcutsa, **veya**
+    2. Kullanıcının `blacklist:user:{email}:revoked_before` kaydı varsa ve token'ın `iat` değeri saniye bazında bu zamandan **katı biçimde küçükse** (`iatEpochSecond < revokedBeforeEpochSecond` — saniye içi yeniden login bug'ını önlemek için `<=` yerine `<` kullanılır; aynı saniyedeki eski token ise 1. maddedeki `jti` ile yakalanır),
+    - Token imzası matematiksel olarak geçerli olsa dahi fail-secure olarak reddedilir (`401 Unauthorized` - `INVALID_TOKEN` / `TOKEN_REVOKED`).
+- [ ] 3. **TDD Test Paketi:**
+  - `AuthServiceLogoutTest`: Tek cihaz logout (Access + Refresh `jti` kara listeye alınması, başka kullanıcıya ait Refresh Token ile IDOR denemesinin 403/401 ile reddedilmesi), global logout (`logout-all` ile `revoked_before` saniye kaydı + aynı saniyede yeniden login olan taze token'ın reddedilmemesi), logout sonrası eski Refresh Token ile `/api/v1/auth/refresh` çağrısının 401 ile reddedilmesi.
+  - `JwtAuthenticationFilterBlacklistTest`: Kara listeye alınmış Access Token (`jti` veya `iatEpochSecond < revokedBeforeEpochSecond`) ile korumalı bir uca erişilmeye çalışıldığında 401 dönüldüğünün doğrulanması.
+
+---
+
+### Görev 5.7: Redis Dayanıklılık, Hızlı Ön-Eleme ve Dağıtık Zamanlayıcı Sertleştirme (Resilience & Hardening)
+- [ ] 1. **Fast-Fail Hold Kontrolü (`hold:seat:{seatId}` Aktivasyonu):**
+  - `SeatLockServiceImpl.lockSeat` metodunun başında (Redisson mutex'i alınmadan ve PostgreSQL'e gidilmeden önce) `hold:seat:{seatId}` okunur.
+  - Eğer Redis'te aktif bir hold kaydı varsa ve değeri mevcut `userId`'den farklıysa, DB ve mutex sırasına hiç girmeden anında `409 Conflict` (`SEAT_ALREADY_RESERVED_BY_OTHER`) dönülür.
+  - DB (`locked_by` ve `lock_expires_at`) yine son karar verici (Source of Truth) olarak korunur.
+- [ ] 2. **Dağıtık Scheduler Koruması (`SeatLockExpirationScheduler`):**
+  - Çoklu uygulama instance'ının aynı saniyede süresi dolmuş koltukları çekip birbirleriyle `OptimisticLockException` yarışına girmesini önlemek için `SeatLockExpirationScheduler`, `DistributedLockService.tryLock("lock:scheduler:seat-expiration", 0, 50_000)` ile sarılır.
+  - Kilidi alamayan ikincil instance'lar o döngüyü güvenle atlar (`DEBUG` logu ile), kilidi alan leader instance işlemi tamamlayıp `finally` bloğunda kilidi bırakır.
+- [ ] 3. **Fail-Closed Redis Kesinti Politikası (HTTP 503 Service Unavailable):**
+  - `MessageType` içine `SERVICE_UNAVAILABLE` (HTTP 503) eklenir.
+  - `GlobalExceptionHandler` içinde `org.redisson.client.RedisException` yakalanarak standart `ApiError` (`503 Service Unavailable`) formatında dönülür (`DistributedLockService`, `IdempotencyAspect` ve servis katmanları için).
+  - `RateLimitFilter` ve `JwtAuthenticationFilter` katmanlarında Redis çağrıları `try-catch (RedisException)` ile sarılır; kesinti anında hata sessizce yutulmaz (fail-closed) ve `HandlerExceptionResolver` üzerinden standart `503 Service Unavailable` yanıtı üretilir.
+- [ ] 4. **TDD Test Paketi:**
+  - `SeatLockServiceTest` güncellemesi: Başka kullanıcıya ait aktif `hold:seat:{seatId}` varken mutex ve DB çağrılmadan `409 Conflict` dönülmesinin (Fast-Fail) doğrulanması.
+  - `SeatLockExpirationSchedulerTest` güncellemesi: Dağıtık kilit alınamadığında `releaseExpiredLocks()` metodunun çağrılmadığının, alındığında ise çalışıp kilidi serbest bıraktığının doğrulanması.
+  - `RateLimitFilterTest`, `JwtAuthenticationFilterBlacklistTest` ve `GlobalExceptionHandlerTest` güncellemeleri: `RedisException` fırlatıldığında standart `ApiError` + HTTP `503 Service Unavailable` dönüldüğünün doğrulanması.
+
+---
+
+### Görev 5.8: Redis Okuma Önbelleği ve Geçersizleştirme (Read Caching — Cache-Aside & Invalidation)
+- [ ] 1. **Spring Cache & Redisson Cache Konfigürasyonu:**
+  - `pom.xml` içine `spring-boot-starter-cache` eklenmesi (yoksa) ve `@EnableCaching` yapılandırması.
+  - `CacheConfig` üzerinde `RedissonSpringCacheManager` (veya `CacheManager`) bean tanımı:
+    - `events` önbelleği: 5 dakika TTL (`maxIdleTime` / `ttl`).
+    - `venues` önbelleği: 10 dakika TTL.
+  - **Bilinçli Kapsam Dışı (Stale Data Koruması):** Yüksek frekanslı yazmaya maruz kalan `Seat` durumu/listesi önbelleğe alınmaz.
+- [ ] 2. **Cache-Aside & Cache Invalidation Entegrasyonu:**
+  - `EventServiceImpl.getEventById`: `@Cacheable(value = "events", key = "#id")`.
+  - `EventServiceImpl` mutasyonları (`updateEvent`, `updateEventStatus`, `verifyEvent`, `deleteEvent` ve fraud auto-suspension): `@CacheEvict(value = "events", key = "#id")` ile anlık geçersizleştirme.
+  - `VenueServiceImpl.getVenueById`: `@Cacheable(value = "venues", key = "#id")`.
+  - `VenueServiceImpl` mutasyonları (`updateVenue`, `deleteVenue`): `@CacheEvict(value = "venues", key = "#id")`.
+- [ ] 3. **TDD Test Paketi:**
+  - `EventCacheIntegrationTest` / `VenueCacheIntegrationTest`:
+    - İlk `getById` çağrısında repository'nin 1 kez çağrıldığı, ikinci çağrıda sonucun Redis cache'ten döndüğü (Cache Hit).
+    - `update` / `status` / `delete` mutasyonu sonrasında önbelleğin temizlendiği ve sonraki `getById` çağrısında güncel verinin DB'den çekildiği (Cache Eviction).
 
 ---
 
 ## 3. Katı TDD ve Definition of Done (Aşama 5)
 Aşama 5'in tamamlanmış sayılması için aşağıdaki kriterlerin tümü sağlanmalıdır:
 1. `DistributedLockService` çoklu thread yarışlarında (`Race Condition`) veri bütünlüğünü %100 korumalıdır.
-2. Koltuk 10 dakika kilitlendikten sonra süresi dolunca `SeatLockExpirationScheduler` ile otomatik `AVAILABLE` statüsüne geri dönmelidir.
+2. Koltuk 10 dakika kilitlendikten sonra süresi dolunca `SeatLockExpirationScheduler` ile otomatik `AVAILABLE` statüsüne geri dönmeli; çoklu instance ortamında yalnızca leader instance çalışmalı ve `hold:seat:{seatId}` başkasının kilidi için O(1) Fast-Fail sağlamalıdır.
 3. Katı Rezervasyon Modeli (Strict Hold-Before-Purchase) gereği yalnızca süresi dolmamış `LOCKED` statüsündeki koltuklar ve yalnızca kilitleyen kullanıcı tarafından satın alınabilmeli (`LOCKED` $\rightarrow$ `SOLD`); `AVAILABLE` koltuğa doğrudan satın alma veya başka kullanıcının koltuğuna erişim denemeleri (`400 Bad Request` / `403 Forbidden` / `409 Conflict`) ile engellenmelidir.
 4. `@Version` ile aynı koltuğa aynı anda gelen iki işlemden yalnızca biri başarılı olmalı, diğeri `409 Conflict` (`CONCURRENCY_OPTIMISTIC_LOCK`) almalıdır.
 5. `@Idempotent` anotasyonu aynı `Idempotency-Key` ile gelen mükerrer istekleri engellemeli ve ikinci kez bilet basmamalıdır.
 6. Aşırı istek gönderen istemcilere HTTP 429 Too Many Requests ve `X-Rate-Limit-Retry-After-Seconds` başlığı dönülmelidir.
-7. Logout yapılmış JWT token'lar ile hiçbir API ucu çağrılamamalıdır (Zombie Token Koruması).
-8. `./mvnw clean test` komutu **0 hata, 0 başarısızlık** ile tamamlanmalıdır.
+7. Tek cihaz (`/logout`) veya tüm cihazlar (`/logout-all`) için çıkış yapılmış JWT Access/Refresh token'lar ile hiçbir API ucu çağrılamamalı, aynı saniyede yeniden giriş yapan taze token'lar yanlışlıkla reddedilmemelidir.
+8. Redis erişim kesintisinde (`RedisException`) hem filtre hem servis katmanı fail-closed davranarak standart `ApiError` ile HTTP `503 Service Unavailable` dönmelidir.
+9. `Event` ve `Venue` detay sorguları Redis Cache-Aside (`@Cacheable`) ile hızlandırılmalı, mutasyonlarda `@CacheEvict` ile bayat veri (stale data) oluşumu engellenmelidir.
+10. `./mvnw clean test` komutu **0 hata, 0 başarısızlık** ile tamamlanmalıdır.
