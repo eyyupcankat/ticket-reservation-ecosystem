@@ -201,7 +201,8 @@ public class JwtTokenProvider {
     }
 
     /**
-     * Token'ın kriptografik imzasını ve geçerlilik süresini doğrular.
+     * Token'ın kriptografik imzasını, geçerlilik süresini ve zorunlu güvenlik beyanlarını
+     * ({@code jti} ve {@code iat}) fail-secure olarak doğrular.
      */
     public void validateTokenOrThrow(String token) {
         if (!StringUtils.hasText(token)) {
@@ -209,10 +210,20 @@ public class JwtTokenProvider {
             throw new BaseException(MessageType.INVALID_TOKEN, "Token is missing or empty");
         }
         try {
-            Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(getSigningKey())
                     .build()
-                    .parseSignedClaims(token);
+                    .parseSignedClaims(token)
+                    .getPayload();
+
+            if (!StringUtils.hasText(claims.getId())) {
+                log.warn("JWT validation failed: Missing required 'jti' claim");
+                throw new BaseException(MessageType.INVALID_TOKEN, "Token is missing required jti claim");
+            }
+            if (claims.getIssuedAt() == null) {
+                log.warn("JWT validation failed: Missing required 'iat' claim");
+                throw new BaseException(MessageType.INVALID_TOKEN, "Token is missing required iat claim");
+            }
         } catch (ExpiredJwtException e) {
             log.warn("JWT token expired: {}", e.getMessage());
             throw new BaseException(MessageType.TOKEN_EXPIRED);
@@ -226,6 +237,67 @@ public class JwtTokenProvider {
             log.warn("JWT claims argument invalid: {}", e.getMessage());
             throw new BaseException(MessageType.INVALID_TOKEN, "Empty or invalid claims");
         }
+    }
+
+    /**
+     * Access Token'ın imzasını, süresini ve tipini ({@code type = ACCESS}) doğrular.
+     *
+     * @param accessToken Doğrulanacak Access Token metni
+     * @throws BaseException Token geçersiz, süresi dolmuş veya ACCESS tipinde değilse
+     */
+    public void validateAccessTokenOrThrow(String accessToken) {
+        validateTokenOrThrow(accessToken);
+
+        Claims claims = getClaimsFromToken(accessToken);
+        String tokenType = claims.get(CLAIM_TOKEN_TYPE, String.class);
+
+        if (!TOKEN_TYPE_ACCESS.equals(tokenType)) {
+            log.error("Token type mismatch: expected ACCESS but got [{}]", tokenType);
+            throw new BaseException(MessageType.INVALID_TOKEN, "Provided token is not a valid access token");
+        }
+    }
+
+    /**
+     * Token payload'ından benzersiz JWT ID ({@code jti}) değerini okur.
+     *
+     * @param token Geçerli JWT metni
+     * @return Token'ın {@code jti} kimliği
+     */
+    public String getJtiFromToken(String token) {
+        String jti = getClaimsFromToken(token).getId();
+        if (!StringUtils.hasText(jti)) {
+            throw new BaseException(MessageType.INVALID_TOKEN, "Token is missing required jti claim");
+        }
+        return jti;
+    }
+
+    /**
+     * Token payload'ındaki {@code iat} (Issued-At) zamanını epoch saniye cinsinden döner.
+     *
+     * @param token Geçerli JWT metni
+     * @return Üretim zamanı (epoch saniye)
+     */
+    public long getIssuedAtEpochSecondFromToken(String token) {
+        Date issuedAt = getClaimsFromToken(token).getIssuedAt();
+        if (issuedAt == null) {
+            throw new BaseException(MessageType.INVALID_TOKEN, "Token is missing required iat claim");
+        }
+        return issuedAt.toInstant().getEpochSecond();
+    }
+
+    /**
+     * Token'ın mevcut andan itibaren kalan geçerlilik süresini milisaniye cinsinden hesaplar.
+     * Süresi dolmuşsa veya {@code exp} yoksa {@code 0L} döner.
+     *
+     * @param token Geçerli JWT metni
+     * @return Kalan geçerlilik süresi (milisaniye, minimum 0)
+     */
+    public long getRemainingExpirationMs(String token) {
+        Date expiration = getClaimsFromToken(token).getExpiration();
+        if (expiration == null) {
+            return 0L;
+        }
+        return Math.max(0L, expiration.getTime() - System.currentTimeMillis());
     }
 
     /**

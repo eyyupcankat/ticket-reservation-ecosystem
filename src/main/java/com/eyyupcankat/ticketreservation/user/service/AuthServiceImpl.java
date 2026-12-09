@@ -2,11 +2,13 @@ package com.eyyupcankat.ticketreservation.user.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.blacklist.TokenBlacklistService;
 import com.eyyupcankat.ticketreservation.common.security.jwt.JwtProperties;
 import com.eyyupcankat.ticketreservation.common.security.jwt.JwtTokenProvider;
 import com.eyyupcankat.ticketreservation.user.dto.AuthLoginRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthRegisterRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.LogoutRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.RefreshTokenRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 import com.eyyupcankat.ticketreservation.user.entity.User;
@@ -25,6 +27,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.Instant;
 
 /**
  * Kimlik doğrulama, kullanıcı kayıt ve token yaşam döngüsü iş kurallarını yürüten servis implementasyonu.
@@ -48,12 +53,15 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService {
 
+    private static final String BEARER_PREFIX = "Bearer ";
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider jwtTokenProvider;
     private final JwtProperties jwtProperties;
     private final UserMapper userMapper;
+    private final TokenBlacklistService tokenBlacklistService;
 
     /**
      * Yeni bir kullanıcı kaydeder.
@@ -163,6 +171,13 @@ public class AuthServiceImpl implements AuthService {
 
         jwtTokenProvider.validateRefreshTokenOrThrow(request.getRefreshToken());
         String email = jwtTokenProvider.getEmailFromToken(request.getRefreshToken());
+        String jti = jwtTokenProvider.getJtiFromToken(request.getRefreshToken());
+        long issuedAtEpochSecond = jwtTokenProvider.getIssuedAtEpochSecondFromToken(request.getRefreshToken());
+
+        if (tokenBlacklistService.isTokenRevoked(jti, email, issuedAtEpochSecond)) {
+            log.warn("Refresh token rejected: Token [jti={}] for user [{}] has been revoked", jti, email);
+            throw new BaseException(MessageType.TOKEN_REVOKED);
+        }
 
         User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> {
@@ -215,6 +230,98 @@ public class AuthServiceImpl implements AuthService {
                 });
 
         return userMapper.toResponseDto(user);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Akış ve Güvenlik Kontrolleri:</b>
+     * <ol>
+     *   <li>{@code Authorization} başlığındaki Bearer Access Token ayrıştırılır ve doğrulanır.</li>
+     *   <li>{@link SecurityContextHolder} içinde aktif bir oturum varsa Access Token sahibiyle eşleştiği teyit edilir.</li>
+     *   <li>İstek gövdesindeki Refresh Token doğrulanır ve sahibinin Access Token sahibiyle aynı olduğu
+     *       (IDOR koruması) kontrol edilir.</li>
+     *   <li>Her iki token'ın {@code jti} kimliği kendi kalan TTL süreleriyle Redis kara listesine alınır.</li>
+     * </ol>
+     */
+    @Override
+    public void logout(String authorizationHeader, LogoutRequestDto request) {
+        String accessToken = extractBearerTokenOrThrow(authorizationHeader);
+        jwtTokenProvider.validateAccessTokenOrThrow(accessToken);
+
+        String accessEmail = jwtTokenProvider.getEmailFromToken(accessToken);
+        verifySecurityContextConsistency(accessEmail);
+
+        String refreshToken = request.getRefreshToken();
+        jwtTokenProvider.validateRefreshTokenOrThrow(refreshToken);
+
+        String refreshEmail = jwtTokenProvider.getEmailFromToken(refreshToken);
+        if (!accessEmail.equalsIgnoreCase(refreshEmail)) {
+            log.warn("IDOR attempt on logout: access token owner [{}] != refresh token owner [{}]",
+                    accessEmail, refreshEmail);
+            throw new BaseException(MessageType.ACCESS_DENIED);
+        }
+
+        String accessJti = jwtTokenProvider.getJtiFromToken(accessToken);
+        long accessRemainingTtlMs = jwtTokenProvider.getRemainingExpirationMs(accessToken);
+
+        String refreshJti = jwtTokenProvider.getJtiFromToken(refreshToken);
+        long refreshRemainingTtlMs = jwtTokenProvider.getRemainingExpirationMs(refreshToken);
+
+        tokenBlacklistService.blacklistToken(accessJti, accessRemainingTtlMs);
+        tokenBlacklistService.blacklistToken(refreshJti, refreshRemainingTtlMs);
+        log.info("Single-device logout completed for user [{}]", accessEmail);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p><b>Akış:</b> Mevcut Access Token kara listeye alınır ve kullanıcı bazlı
+     * {@code blacklist:user:{email}:revoked_before} zaman damgası epoch saniye olarak Refresh Token
+     * ömrü kadar Redis'e yazılır.
+     */
+    @Override
+    public void logoutAll(String authorizationHeader) {
+        String accessToken = extractBearerTokenOrThrow(authorizationHeader);
+        jwtTokenProvider.validateAccessTokenOrThrow(accessToken);
+
+        String accessEmail = jwtTokenProvider.getEmailFromToken(accessToken);
+        verifySecurityContextConsistency(accessEmail);
+
+        String accessJti = jwtTokenProvider.getJtiFromToken(accessToken);
+        long accessRemainingTtlMs = jwtTokenProvider.getRemainingExpirationMs(accessToken);
+        long revokedBeforeEpochSecond = Instant.now().getEpochSecond();
+
+        tokenBlacklistService.blacklistToken(accessJti, accessRemainingTtlMs);
+        tokenBlacklistService.revokeAllUserTokensBefore(
+                accessEmail,
+                revokedBeforeEpochSecond,
+                jwtProperties.getRefreshExpirationMs()
+        );
+        log.info("Global logout (all devices) completed for user [{}]", accessEmail);
+    }
+
+    private String extractBearerTokenOrThrow(String authorizationHeader) {
+        if (!StringUtils.hasText(authorizationHeader) || !authorizationHeader.startsWith(BEARER_PREFIX)) {
+            throw new BaseException(MessageType.UNAUTHORIZED);
+        }
+        String token = authorizationHeader.substring(BEARER_PREFIX.length()).trim();
+        if (!StringUtils.hasText(token)) {
+            throw new BaseException(MessageType.UNAUTHORIZED);
+        }
+        return token;
+    }
+
+    private void verifySecurityContextConsistency(String tokenEmail) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null
+                && authentication.isAuthenticated()
+                && !"anonymousUser".equalsIgnoreCase(authentication.getName())
+                && !tokenEmail.equalsIgnoreCase(authentication.getName())) {
+            log.warn("SecurityContext mismatch on logout: authenticated [{}] != token owner [{}]",
+                    authentication.getName(), tokenEmail);
+            throw new BaseException(MessageType.ACCESS_DENIED);
+        }
     }
 }
 

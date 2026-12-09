@@ -40,6 +40,7 @@ public enum MessageType {
     IDEMPOTENCY_PAYLOAD_MISMATCH("1019",
             "Idempotency-Key has already been used with a different request payload.",
             HttpStatus.BAD_REQUEST),
+    TOKEN_REVOKED("1020", "JWT token has been revoked. Please re-authenticate.", HttpStatus.UNAUTHORIZED),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),

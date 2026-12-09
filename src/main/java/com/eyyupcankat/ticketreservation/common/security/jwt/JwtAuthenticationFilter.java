@@ -2,11 +2,13 @@ package com.eyyupcankat.ticketreservation.common.security.jwt;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.blacklist.TokenBlacklistService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpHeaders;
@@ -53,14 +55,20 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
     private final HandlerExceptionResolver handlerExceptionResolver;
+    // SecurityConfig'deki RateLimitFilter desenine paralel olarak ObjectProvider kullanılır;
+    // böylece Redis/Blacklist bean'lerini yüklemeyen @WebMvcTest slice testleri (örn. SecurityRbacTest)
+    // bağımlılık hatası vermeden çalışabilir.
+    private final ObjectProvider<TokenBlacklistService> tokenBlacklistServiceProvider;
 
     public JwtAuthenticationFilter(
             JwtTokenProvider jwtTokenProvider,
             @Lazy UserDetailsService userDetailsService,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver) {
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver handlerExceptionResolver,
+            ObjectProvider<TokenBlacklistService> tokenBlacklistServiceProvider) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userDetailsService = userDetailsService;
         this.handlerExceptionResolver = handlerExceptionResolver;
+        this.tokenBlacklistServiceProvider = tokenBlacklistServiceProvider;
     }
 
     @Override
@@ -78,6 +86,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 jwtTokenProvider.validateTokenOrThrow(jwt);
 
                 String email = jwtTokenProvider.getEmailFromToken(jwt);
+
+                // Redis Token Blacklist & Global Revocation Denetimi (Zombie Token Koruması)
+                TokenBlacklistService tokenBlacklistService = tokenBlacklistServiceProvider.getIfAvailable();
+                if (tokenBlacklistService != null) {
+                    String jti = jwtTokenProvider.getJtiFromToken(jwt);
+                    long issuedAtEpochSecond = jwtTokenProvider.getIssuedAtEpochSecondFromToken(jwt);
+                    if (tokenBlacklistService.isTokenRevoked(jti, email, issuedAtEpochSecond)) {
+                        log.warn("Access rejected: JWT token [jti={}] for user [{}] has been revoked", jti, email);
+                        throw new BaseException(MessageType.TOKEN_REVOKED);
+                    }
+                }
 
                 // SecurityContext henüz bu thread için doldurulmamışsa kullanıcıyı yükle
                 if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {

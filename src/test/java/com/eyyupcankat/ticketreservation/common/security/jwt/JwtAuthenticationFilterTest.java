@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.common.security.jwt;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.blacklist.TokenBlacklistService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.AfterEach;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -47,6 +49,9 @@ class JwtAuthenticationFilterTest {
     private HandlerExceptionResolver handlerExceptionResolver;
 
     @Mock
+    private ObjectProvider<TokenBlacklistService> tokenBlacklistServiceProvider;
+
+    @Mock
     private FilterChain filterChain;
 
     private JwtAuthenticationFilter jwtAuthenticationFilter;
@@ -59,7 +64,8 @@ class JwtAuthenticationFilterTest {
         jwtAuthenticationFilter = new JwtAuthenticationFilter(
                 jwtTokenProvider,
                 userDetailsService,
-                handlerExceptionResolver);
+                handlerExceptionResolver,
+                tokenBlacklistServiceProvider);
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
     }

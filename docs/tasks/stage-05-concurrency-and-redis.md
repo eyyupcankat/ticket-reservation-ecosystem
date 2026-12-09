@@ -182,7 +182,7 @@ Bu aşamada:
 ---
 
 ### Görev 5.6: Redis Token Blacklist ve Güvenli Oturum Kapatma (Single-Device & Global Logout Flow)
-- [ ] 1. **SecurityConfig, DTO & Logout REST Uçları:**
+- [x] 1. **SecurityConfig, DTO & Logout REST Uçları:**
   - **SecurityConfig Güncellemesi:** `SecurityConfig` içindeki genel `.requestMatchers("/api/v1/auth/**").permitAll()` kuralından **önce** `.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated()` kuralı tanımlanır (token'sız istekler doğrudan `AuthEntryPointJwt` ile 401 alır).
   - **`JwtTokenProvider` `jti` Güvencesi:** Üretilen tüm Access ve Refresh Token'ların benzersiz `jti` (`UUID.randomUUID().toString()`) claim'i taşıdığı garanti edilir; `jti` eksik/boş token'lar fail-secure reddedilir.
   - **`POST /api/v1/auth/logout` (Tek Cihazdan Çıkış):**
@@ -195,13 +195,13 @@ Bu aşamada:
     - `@PreAuthorize("isAuthenticated()")`
     - Mevcut Access Token `jti` değeri kalan TTL kadar `blacklist:token:{accessJti}` olarak Redis'e yazılır.
     - `blacklist:user:{email}:revoked_before` anahtarı **epoch saniye** (`Instant.now().getEpochSecond()`) değeri ve Refresh Token ömrü (`refreshExpirationMs`) kadar TTL ile Redis'e yazılır (Aşama 6.7'deki şifre değişikliği/sıfırlama akışlarında da yeniden kullanılabilir).
-- [ ] 2. **TokenBlacklistService, `JwtAuthenticationFilter` & Refresh Akışı Entegrasyonu:**
+- [x] 2. **TokenBlacklistService, `JwtAuthenticationFilter` & Refresh Akışı Entegrasyonu:**
   - DIP prensibi gereği `TokenBlacklistService` arayüzü ve `RedisTokenBlacklistServiceImpl` implementasyonu oluşturulur (`@WebMvcTest` ve unit test izolasyonu için).
   - `JwtAuthenticationFilter` (Access Token doğrulaması) ve `AuthServiceImpl.refreshToken` (Refresh Token doğrulaması) adımlarına şu kontroller eklenir:
     1. Token'ın `jti` değeri `blacklist:token:{jti}` içinde mevcutsa, **veya**
     2. Kullanıcının `blacklist:user:{email}:revoked_before` kaydı varsa ve token'ın `iat` değeri saniye bazında bu zamandan **katı biçimde küçükse** (`iatEpochSecond < revokedBeforeEpochSecond` — saniye içi yeniden login bug'ını önlemek için `<=` yerine `<` kullanılır; aynı saniyedeki eski token ise 1. maddedeki `jti` ile yakalanır),
     - Token imzası matematiksel olarak geçerli olsa dahi fail-secure olarak reddedilir (`401 Unauthorized` - `INVALID_TOKEN` / `TOKEN_REVOKED`).
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `AuthServiceLogoutTest`: Tek cihaz logout (Access + Refresh `jti` kara listeye alınması, başka kullanıcıya ait Refresh Token ile IDOR denemesinin 403/401 ile reddedilmesi), global logout (`logout-all` ile `revoked_before` saniye kaydı + aynı saniyede yeniden login olan taze token'ın reddedilmemesi), logout sonrası eski Refresh Token ile `/api/v1/auth/refresh` çağrısının 401 ile reddedilmesi.
   - `JwtAuthenticationFilterBlacklistTest`: Kara listeye alınmış Access Token (`jti` veya `iatEpochSecond < revokedBeforeEpochSecond`) ile korumalı bir uca erişilmeye çalışıldığında 401 dönüldüğünün doğrulanması.
 

@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.user.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.blacklist.TokenBlacklistService;
 import com.eyyupcankat.ticketreservation.common.security.jwt.JwtProperties;
 import com.eyyupcankat.ticketreservation.common.security.jwt.JwtTokenProvider;
 import com.eyyupcankat.ticketreservation.user.dto.AuthLoginRequestDto;
@@ -66,6 +67,9 @@ class AuthServiceTest {
 
     @Mock
     private UserMapper userMapper;
+
+    @Mock
+    private TokenBlacklistService tokenBlacklistService;
 
     @InjectMocks
     private AuthServiceImpl authService;
@@ -248,6 +252,10 @@ class AuthServiceTest {
 
         doNothing().when(jwtTokenProvider).validateRefreshTokenOrThrow(refreshToken);
         given(jwtTokenProvider.getEmailFromToken(refreshToken)).willReturn("user@example.com");
+        given(jwtTokenProvider.getJtiFromToken(refreshToken)).willReturn("refresh-jti-1");
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(refreshToken)).willReturn(1_700_000_000L);
+        given(tokenBlacklistService.isTokenRevoked("refresh-jti-1", "user@example.com", 1_700_000_000L))
+                .willReturn(false);
 
         User user = User.builder()
                 .email("user@example.com")
@@ -389,6 +397,10 @@ class AuthServiceTest {
 
         doNothing().when(jwtTokenProvider).validateRefreshTokenOrThrow(token);
         given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn("refresh-jti-2");
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(1_700_000_000L);
+        given(tokenBlacklistService.isTokenRevoked("refresh-jti-2", email, 1_700_000_000L))
+                .willReturn(false);
 
         User user = User.builder()
                 .email(email)

@@ -288,6 +288,9 @@ public class SecurityConfig {
                                                 // CORS Pre-flight (OPTIONS) istekleri doğrudan geçebilmelidir
                                                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 
+                                                // Logout uçları aktif kimlik doğrulaması gerektirir (genel /api/v1/auth/** kuralından ÖNCE tanımlanmalıdır)
+                                                .requestMatchers(HttpMethod.POST, "/api/v1/auth/logout", "/api/v1/auth/logout-all").authenticated()
+
                                                 // Herkese açık (Public) uçlar
                                                 .requestMatchers("/api/v1/auth/**").permitAll()
                                                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/register").permitAll()
