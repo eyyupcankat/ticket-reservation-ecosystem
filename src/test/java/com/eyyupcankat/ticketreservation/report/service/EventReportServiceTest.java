@@ -6,6 +6,7 @@ import com.eyyupcankat.ticketreservation.common.security.service.SecurityService
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.event.service.EventService;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportCreateRequestDto;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportResponseDto;
 import com.eyyupcankat.ticketreservation.report.entity.EventReport;
@@ -38,6 +39,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -55,6 +57,9 @@ class EventReportServiceTest {
 
     @Mock
     private EventRepository eventRepository;
+
+    @Mock
+    private EventService eventService;
 
     @Mock
     private UserRepository userRepository;
@@ -151,6 +156,7 @@ class EventReportServiceTest {
         assertThat(result.isVerifiedBuyer()).isTrue();
         assertThat(event.getStatus()).isEqualTo(EventStatus.PUBLISHED);
         verify(eventReportRepository).save(any(EventReport.class));
+        verify(eventService, never()).suspendEventForFraud(any(), any());
         verify(eventRepository, never()).save(any(Event.class));
     }
 
@@ -182,7 +188,6 @@ class EventReportServiceTest {
         given(eventReportMapper.toEntity(createDto)).willReturn(reportEntity);
         given(eventReportRepository.save(any(EventReport.class))).willReturn(reportEntity);
         given(eventReportRepository.countByEventIdAndStatusAndIsVerifiedBuyer(eventId, ReportStatus.PENDING, true)).willReturn(5L);
-        given(eventRepository.save(event)).willReturn(event);
         given(eventReportMapper.toResponseDto(reportEntity)).willReturn(responseDto);
 
         // WHEN
@@ -190,8 +195,8 @@ class EventReportServiceTest {
 
         // THEN
         assertThat(result).isNotNull();
-        assertThat(event.getStatus()).isEqualTo(EventStatus.SUSPENDED);
-        verify(eventRepository).save(event);
+        verify(eventService).suspendEventForFraud(eq(eventId), contains("5 adet doğrulanmış biletli müşteri şikayeti"));
+        verify(eventRepository, never()).save(any(Event.class));
     }
 
     @Test
@@ -218,6 +223,7 @@ class EventReportServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.isVerifiedBuyer()).isFalse();
         assertThat(event.getStatus()).isEqualTo(EventStatus.PUBLISHED);
+        verify(eventService, never()).suspendEventForFraud(any(), any());
         verify(eventRepository, never()).save(any(Event.class));
     }
 

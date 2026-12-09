@@ -1,0 +1,168 @@
+package com.eyyupcankat.ticketreservation.common.security.jwt;
+
+import com.eyyupcankat.ticketreservation.common.exception.BaseException;
+import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.security.blacklist.TokenBlacklistService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.client.RedisException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+import java.io.IOException;
+import java.util.Collections;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+/**
+ * {@link JwtAuthenticationFilter} için Redis Token Blacklist &amp; Zombie Token engelleme testleri.
+ */
+@ExtendWith(MockitoExtension.class)
+class JwtAuthenticationFilterBlacklistTest {
+
+    @Mock
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Mock
+    private UserDetailsService userDetailsService;
+
+    @Mock
+    private HandlerExceptionResolver handlerExceptionResolver;
+
+    @Mock
+    private ObjectProvider<TokenBlacklistService> tokenBlacklistServiceProvider;
+
+    @Mock
+    private TokenBlacklistService tokenBlacklistService;
+
+    @Mock
+    private FilterChain filterChain;
+
+    private JwtAuthenticationFilter jwtAuthenticationFilter;
+    private MockHttpServletRequest request;
+    private MockHttpServletResponse response;
+
+    @BeforeEach
+    void setUp() {
+        SecurityContextHolder.clearContext();
+        jwtAuthenticationFilter = new JwtAuthenticationFilter(
+                jwtTokenProvider,
+                userDetailsService,
+                handlerExceptionResolver,
+                tokenBlacklistServiceProvider);
+        request = new MockHttpServletRequest();
+        response = new MockHttpServletResponse();
+        given(tokenBlacklistServiceProvider.getIfAvailable()).willReturn(tokenBlacklistService);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("Kara listeye alınmış Access Token (jti veya iat < revoked_before) ile istekte 401 TOKEN_REVOKED dönmeli")
+    void shouldRejectRevokedAccessTokenAndDispatchToResolver() throws ServletException, IOException {
+        String token = "revoked.access.token";
+        String email = "user@example.com";
+        String jti = "revoked-jti";
+        long iat = 1_700_000_000L;
+
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn(jti);
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(iat);
+        given(tokenBlacklistService.isTokenRevoked(jti, email, iat)).willReturn(true);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verifyNoInteractions(userDetailsService);
+        verifyNoInteractions(filterChain);
+
+        ArgumentCaptor<Exception> exCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), exCaptor.capture());
+        assertThat(exCaptor.getValue())
+                .isInstanceOf(BaseException.class)
+                .extracting("messageType")
+                .isEqualTo(MessageType.TOKEN_REVOKED);
+    }
+
+    @Test
+    @DisplayName("Kara listede olmayan geçerli Access Token ile kimlik doğrulama başarılı olmalı")
+    void shouldAllowNonRevokedAccessToken() throws ServletException, IOException {
+        String token = "active.access.token";
+        String email = "user@example.com";
+        String jti = "active-jti";
+        long iat = 1_700_000_500L;
+
+        UserDetails userDetails = new User(
+                email,
+                "hashedPass",
+                Collections.singletonList(new SimpleGrantedAuthority("ROLE_USER")));
+
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn(jti);
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(iat);
+        given(tokenBlacklistService.isTokenRevoked(jti, email, iat)).willReturn(false);
+        given(userDetailsService.loadUserByUsername(email)).willReturn(userDetails);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+        assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo(email);
+        verify(filterChain).doFilter(request, response);
+        verifyNoInteractions(handlerExceptionResolver);
+    }
+
+    @Test
+    @DisplayName("Redis kesintisinde (RedisException) Fail-Closed davranıp istisnayı HandlerExceptionResolver'a (503) delege etmeli")
+    void shouldFailClosedAndDispatchRedisExceptionToResolverWhenBlacklistLookupFails() throws ServletException, IOException {
+        String token = "valid.access.token";
+        String email = "user@example.com";
+        String jti = "redis-outage-jti";
+        long iat = 1_700_000_600L;
+
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+
+        RedisException redisException = new RedisException("Redis connection refused during blacklist lookup");
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn(jti);
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(iat);
+        given(tokenBlacklistService.isTokenRevoked(jti, email, iat)).willThrow(redisException);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verifyNoInteractions(userDetailsService);
+        verifyNoInteractions(filterChain);
+
+        ArgumentCaptor<Exception> exCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), exCaptor.capture());
+        assertThat(exCaptor.getValue()).isSameAs(redisException);
+    }
+}

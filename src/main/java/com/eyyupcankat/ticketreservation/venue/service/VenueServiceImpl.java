@@ -15,6 +15,8 @@ import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
 import com.eyyupcankat.ticketreservation.venue.specification.VenueSpecification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
@@ -99,9 +101,25 @@ public class VenueServiceImpl implements VenueService {
     }
 
     /**
-     * ID ile mekan getirir.
+     * ID ile mekan getirir ve sonucu {@code venues} Redis önbelleğinde saklar.
+     *
+     * <p><b>Önbellek Güvenliği — Rol-Bağımsız (Role-Agnostic) DTO Kuralı:</b>
+     * {@code key = "#id"} yalnızca tüm rollere aynı alanları dönen rol-bağımsız DTO'lar
+     * ({@link VenueResponseDto}) döndürülürken güvenlidir. İleride rol/sahiplik kısıtlamaları
+     * veya alan maskeleme eklenirse, yetkilendirme denetimi {@code @Cacheable} metodunun
+     * dışında uygulanmalı ya da önbellek anahtarına rol/kapsam (role/scope) dahil edilmelidir.
+     *
+     * <p><b>Venue -&gt; Event Snapshot Politikası:</b>
+     * Etkinlikler ({@code Event}) oluşturulurken veya güncellenirken mekanın adı ve adresi
+     * ({@code venueName}, {@code venueAddress}) snapshot olarak etkinlik kaydına mühürlenir.
+     * Bu nedenle {@link #updateVenue(UUID, VenueUpdateRequestDto)} çağrısı yalnızca {@code venues}
+     * önbelleğini temizler; {@code events} önbelleğine dokunmaz.
+     *
+     * @param id getirilecek mekanın UUID'si
+     * @return bulunan mekanın rol-bağımsız yanıt DTO'su
      */
     @Override
+    @Cacheable(value = "venues", key = "#id")
     @Transactional(readOnly = true)
     public VenueResponseDto getVenueById(UUID id) {
         Venue venue = venueRepository.findById(id)
@@ -162,9 +180,10 @@ public class VenueServiceImpl implements VenueService {
     }
 
     /**
-     * Mekanı soft-delete yapar.
+     * Mekanı soft-delete yapar ve {@code venues} önbelleğindeki ilgili kaydı temizler.
      */
     @Override
+    @CacheEvict(value = "venues", key = "#id")
     @Transactional
     public void deleteVenue(UUID id) {
         Venue venue = venueRepository.findById(id)
@@ -174,9 +193,9 @@ public class VenueServiceImpl implements VenueService {
     }
 
     /**
-     * Mekan bilgilerini günceller (PUT /api/v1/venues/{id}).
+     * Mekan bilgilerini günceller (PUT /api/v1/venues/{id}) ve {@code venues} önbelleğini temizler.
      *
-     * <p><b>İş Kuralları (Adres Bazlı Benzersizlik & Rol Kapsamı):</b>
+     * <p><b>İş Kuralları (Adres Bazlı Benzersizlik &amp; Rol Kapsamı):</b>
      * 1. Mekan veritabanında mevcut mu? (Bulunamazsa VENUE_NOT_FOUND).
      * 2. Admin isteklerinde: Sadece genel (Global) mekanlar taranır (kendi ID'si hariç).
      *    Aynı şehir ve adreste başka bir global mekan varsa DATA_INTEGRITY_VIOLATION fırlatılır.
@@ -184,11 +203,16 @@ public class VenueServiceImpl implements VenueService {
      *    Aynı şehir ve adreste başka bir global mekan veya organizatörün başka bir mekanı varsa DATA_INTEGRITY_VIOLATION fırlatılır.
      * 4. Alanlar güncellenir ve kaydedilir.
      *
+     * <p><b>Venue -&gt; Event Snapshot Politikası:</b>
+     * Etkinlikler mekan adını ve adresini snapshot olarak sakladığından bu metot yalnızca
+     * {@code venues} önbelleğini temizler, {@code events} önbelleğini temizlemez.
+     *
      * @param id         güncellenecek mekan UUID
      * @param requestDto güncellenecek mekan payload'ı
      * @return güncellenmiş mekan DTO'su
      */
     @Override
+    @CacheEvict(value = "venues", key = "#id")
     @Transactional
     public VenueResponseDto updateVenue(UUID id, VenueUpdateRequestDto requestDto) {
         Venue venue = venueRepository.findById(id)

@@ -2,13 +2,12 @@ package com.eyyupcankat.ticketreservation.ticket.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
+import com.eyyupcankat.ticketreservation.common.lock.DistributedLockService;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
-import com.eyyupcankat.ticketreservation.event.entity.Event;
-import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
-import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import com.eyyupcankat.ticketreservation.seat.service.SeatLockService;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -19,7 +18,6 @@ import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.ticket.specification.TicketSpecification;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
-import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
@@ -34,7 +32,10 @@ import java.util.UUID;
  *
  * <p>İş Kuralları ve Güvenlik:
  * <ul>
- *   <li>Koltuk durum ayrımı: SOLD ve LOCKED durumları için özelleştirilmiş istisna mesajları.</li>
+ *   <li><b>Dağıtık Kilit &amp; Katı Rezervasyon:</b> Satın alma işleminde {@link DistributedLockService}
+ *       mutex'i ({@code lock:seat:{seatId}}) alınır ve {@link TicketPurchaseTransactionDelegate} üzerinden
+ *       DB transaction'ı commit edildikten sonra {@link SeatLockService#evictHoldKey(UUID)} ile Redis
+ *       {@code hold:seat:{seatId}} anahtarı merkezi olarak temizlenir (DIP).</li>
  *   <li>Criteria API ile birleşik bilet filtreleme ({@link TicketSpecification}).</li>
  *   <li>Etkinlik bazlı bilet aramada rol denetimi: Organizatör/Admin tüm biletleri, son kullanıcı yalnızca kendi biletlerini görür.</li>
  *   <li>İptal/İade ayrımı: COMPLETED bilet REFUND_PENDING statüsüne geçer; PENDING bilet ise doğrudan CANCELLED yapılır ve koltuk AVAILABLE durumuna geri döner.</li>
@@ -45,70 +46,66 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TicketServiceImpl implements TicketService {
 
+    private static final String LOCK_PREFIX = "lock:seat:";
+    private static final long MUTEX_WAIT_TIME_MS = 3000;
+    private static final long MUTEX_LEASE_TIME_MS = 5000;
+
     private final TicketRepository ticketRepository;
     private final SeatRepository seatRepository;
-    private final EventRepository eventRepository;
-    private final UserRepository userRepository;
     private final TicketMapper ticketMapper;
     private final SecurityService securityService;
+    private final DistributedLockService distributedLockService;
+    private final TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
+    private final SeatLockService seatLockService;
 
     /**
-     * Bilet satın alma.
+     * Bilet satın alma orkestrasyonu.
+     *
+     * <p>Önce aktif JWT kullanıcısı doğrulanır, ardından {@code lock:seat:{seatId}}
+     * dağıtık kilidi altında veritabanı el sıkışması ({@link TicketPurchaseTransactionDelegate})
+     * çalıştırılır. Transaction commit edildikten sonra Redis {@code hold:seat:{seatId}}
+     * anahtarı temizlenir ve son olarak mutex serbest bırakılır.
+     *
+     * @param requestDto satın alma payload'ı
+     * @return oluşturulan biletin detaylı DTO'su
      */
     @Override
-    @Transactional
     public TicketResponseDto purchaseTicket(TicketPurchaseRequestDto requestDto) {
-        userRepository.findById(requestDto.getUserId())
-                .orElseThrow(() -> new BaseException(MessageType.USER_NOT_FOUND, "id", requestDto.getUserId().toString()));
-
-        Seat seat = seatRepository.findById(requestDto.getSeatId())
-                .orElseThrow(() -> new BaseException(MessageType.SEAT_NOT_FOUND, "id", requestDto.getSeatId().toString()));
-
-        Event event = eventRepository.findById(requestDto.getEventId())
-                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", requestDto.getEventId().toString()));
-
-        // Güvenlik ve İş Kuralı: Yalnızca PUBLISHED statüsündeki etkinliklere bilet satılabilir (Fail-Secure)
-        if (!EventStatus.PUBLISHED.equals(event.getStatus())) {
-            log.warn("Fail-Secure: Event [{}] is in status [{}] and not available for ticket purchase",
-                    event.getId(), event.getStatus());
-            throw new BaseException(
-                    MessageType.EVENT_NOT_AVAILABLE_FOR_PURCHASE,
-                    event.getId().toString(),
-                    event.getStatus().name()
-            );
+        if (requestDto == null
+                || requestDto.getSeatId() == null
+                || requestDto.getUserId() == null
+                || requestDto.getEventId() == null) {
+            throw new BaseException(MessageType.INVALID_LOCK_PARAMETER,
+                    "Purchase request, userId, seatId and eventId cannot be null");
         }
 
-        if (SeatStatus.SOLD.equals(seat.getStatus())) {
-            throw new BaseException(MessageType.SEAT_ALREADY_RESERVED, seat.getSeatCode());
+        // Fail-Fast: Veritabanında olmayan rastgele seatId'ler için Redis'te gereksiz kilit açılmasını önle
+        if (!seatRepository.existsById(requestDto.getSeatId())) {
+            throw new BaseException(MessageType.SEAT_NOT_FOUND, "id", requestDto.getSeatId().toString());
         }
 
-        if (SeatStatus.LOCKED.equals(seat.getStatus())) {
-            throw new BaseException(MessageType.SEAT_NOT_ELIGIBLE_FOR_LOCK, seat.getSeatCode(), "LOCKED");
-        }
+        User currentUser = securityService.getAuthenticatedUser();
+        UUID authenticatedUserId = currentUser.getId();
+        boolean isAdmin = Role.ADMIN.equals(currentUser.getRole());
 
-        seat.setStatus(SeatStatus.SOLD);
+        String mutexKey = LOCK_PREFIX + requestDto.getSeatId();
 
-        String qrHash = UUID.randomUUID().toString();
+        return distributedLockService.executeWithLock(
+                mutexKey,
+                MUTEX_WAIT_TIME_MS,
+                MUTEX_LEASE_TIME_MS,
+                () -> {
+                    TicketResponseDto response = purchaseTransactionDelegate.executePurchaseTransaction(
+                            requestDto,
+                            authenticatedUserId,
+                            isAdmin
+                    );
 
-        Ticket ticket = Ticket.builder()
-                .userId(requestDto.getUserId())
-                .seatId(seat.getId())
-                .eventId(event.getId())
-                .purchasePrice(seat.getPrice())
-                .qrCodeHash(qrHash)
-                .status(TicketStatus.COMPLETED)
-                .build();
+                    // Transaction commit edildikten sonra 10 dakikalık Redis hold kilidini SeatLockService üzerinden merkezi temizle
+                    seatLockService.evictHoldKey(requestDto.getSeatId());
 
-        Ticket savedTicket = ticketRepository.save(ticket);
-        log.info("Ticket purchased id=[{}] user=[{}] seat=[{}] event=[{}]",
-                savedTicket.getId(), requestDto.getUserId(), seat.getSeatCode(), event.getName());
-
-        return ticketMapper.toDetailedResponseDto(
-                savedTicket,
-                event.getName(),
-                event.getDate(),
-                event.getVenueName(),
-                seat.getSeatCode()
+                    return response;
+                }
         );
     }
 
@@ -185,6 +182,9 @@ public class TicketServiceImpl implements TicketService {
             Seat seat = seatRepository.findById(ticket.getSeatId()).orElse(null);
             if (seat != null) {
                 seat.setStatus(SeatStatus.AVAILABLE);
+                // PENDING bilet iptalinde koltuk AVAILABLE'a dönerken Redis'teki bayat hold anahtarı da temizlenir.
+                // evictHoldKey Fail-Closed olduğu için Redis hatasında @Transactional rollback ile DB/Redis tutarlılığı korunur.
+                seatLockService.evictHoldKey(seat.getId());
                 log.info("Seat [{}] unlocked and returned to AVAILABLE for cancelled ticket [{}]",
                         seat.getId(), ticketId);
             }

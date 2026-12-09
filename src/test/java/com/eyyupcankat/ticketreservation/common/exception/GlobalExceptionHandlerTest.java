@@ -8,6 +8,7 @@ import lombok.Data;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.redisson.client.RedisException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -144,6 +145,20 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.path", is("/test/exception/authentication")));
     }
 
+    @Test
+    @DisplayName("Should handle RedisException and return standard 503 Service Unavailable ApiError")
+    void shouldHandleRedisException() throws Exception {
+        mockMvc.perform(get("/test/exception/redis"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.status", is(503)))
+                .andExpect(jsonPath("$.errorCode", is("1021")))
+                .andExpect(jsonPath("$.message", is("Service is temporarily unavailable. Please try again later.")))
+                .andExpect(jsonPath("$.path", is("/test/exception/redis")))
+                .andExpect(jsonPath("$.timestamp").exists())
+                .andExpect(jsonPath("$.hostName").exists());
+    }
+
     @RestController
     @RequestMapping("/test/exception")
     static class TestExceptionController {
@@ -184,6 +199,11 @@ class GlobalExceptionHandlerTest {
         @GetMapping("/authentication")
         public void throwAuthentication() {
             throw new org.springframework.security.authentication.BadCredentialsException("Invalid credentials provided");
+        }
+
+        @GetMapping("/redis")
+        public void throwRedisException() {
+            throw new RedisException("Unable to connect to Redis server: localhost:6379");
         }
     }
 

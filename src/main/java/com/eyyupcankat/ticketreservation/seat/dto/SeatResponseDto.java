@@ -8,10 +8,11 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
- * Response DTO exposing seat details including optimistic locking version.
+ * Response DTO exposing seat details including optimistic locking version and lock expiration metadata.
  */
 @Getter
 @Setter
@@ -26,4 +27,6 @@ public class SeatResponseDto {
     private BigDecimal price;
     private SeatStatus status;
     private Long version;
+    private UUID lockedBy;
+    private Instant lockExpiresAt;
 }

@@ -16,14 +16,22 @@ import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
 import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -40,7 +48,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * </ul>
  */
 @SpringBootTest
-@Transactional
 @DisplayName("TicketPurchaseSuspendedEvent Integration Test")
 class TicketPurchaseSuspendedEventTest {
 
@@ -62,33 +69,69 @@ class TicketPurchaseSuspendedEventTest {
     @Autowired
     private TicketRepository ticketRepository;
 
+    private final List<UUID> seatIdsToClean = new ArrayList<>();
+    private final List<UUID> eventIdsToClean = new ArrayList<>();
+    private final List<UUID> venueIdsToClean = new ArrayList<>();
+    private final List<UUID> userIdsToClean = new ArrayList<>();
+
+    @AfterEach
+    void clearSecurityContextAndCleanUp() {
+        SecurityContextHolder.clearContext();
+        seatIdsToClean.forEach(seatId -> {
+            ticketRepository.findAll().stream()
+                    .filter(t -> seatId.equals(t.getSeatId()))
+                    .forEach(t -> ticketRepository.deleteById(t.getId()));
+            seatRepository.deleteById(seatId);
+        });
+        eventIdsToClean.forEach(eventRepository::deleteById);
+        venueIdsToClean.forEach(venueRepository::deleteById);
+        userIdsToClean.forEach(userRepository::deleteById);
+        seatIdsToClean.clear();
+        eventIdsToClean.clear();
+        venueIdsToClean.clear();
+        userIdsToClean.clear();
+    }
+
+    private void authenticateAs(User user) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        user.getEmail(),
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
+                )
+        );
+    }
+
     @Test
     @DisplayName("SUSPENDED durumundaki etkinliğe bilet satışı engellenmeli ve koltuk AVAILABLE kalmalıdır")
     void purchaseTicket_WhenEventSuspended_ShouldBlockPurchaseAndKeepSeatAvailable() {
         // 1. Arrange: Organizatör, Mekan, SUSPENDED Etkinlik, Koltuk ve Alıcı Müşteri
         User organizer = User.builder()
-                .email("organizer.susp@example.com")
+                .email("organizer.susp." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
                 .build();
         userRepository.save(organizer);
+        userIdsToClean.add(organizer.getId());
 
         User customer = User.builder()
-                .email("buyer.susp@example.com")
+                .email("buyer.susp." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.USER)
                 .isVerified(true)
                 .build();
         userRepository.save(customer);
+        userIdsToClean.add(customer.getId());
 
         Venue venue = Venue.builder()
                 .name("Harbiye Cemil Topuzlu")
                 .city("Istanbul")
-                .address("Sisli, Istanbul")
+                .address("Sisli, Istanbul " + UUID.randomUUID().toString().substring(0, 6))
                 .capacity(5000)
                 .build();
         venueRepository.save(venue);
+        venueIdsToClean.add(venue.getId());
 
         LocalDateTime start = LocalDateTime.now().plusDays(20);
         Event suspendedEvent = Event.builder()
@@ -101,6 +144,7 @@ class TicketPurchaseSuspendedEventTest {
                 .status(EventStatus.SUSPENDED)
                 .build();
         eventRepository.save(suspendedEvent);
+        eventIdsToClean.add(suspendedEvent.getId());
 
         Seat seat = Seat.builder()
                 .eventId(suspendedEvent.getId())
@@ -109,12 +153,15 @@ class TicketPurchaseSuspendedEventTest {
                 .status(SeatStatus.AVAILABLE)
                 .build();
         seatRepository.save(seat);
+        seatIdsToClean.add(seat.getId());
 
         TicketPurchaseRequestDto requestDto = TicketPurchaseRequestDto.builder()
                 .userId(customer.getId())
                 .eventId(suspendedEvent.getId())
                 .seatId(seat.getId())
                 .build();
+
+        authenticateAs(customer);
 
         // 2. Act & Assert: Satın alma denendiğinde 409 fırlatılmalı
         assertThatThrownBy(() -> ticketService.purchaseTicket(requestDto))
@@ -135,28 +182,31 @@ class TicketPurchaseSuspendedEventTest {
     void purchaseTicket_WhenEventPublished_ShouldSucceed() {
         // 1. Arrange
         User organizer = User.builder()
-                .email("organizer.pub@example.com")
+                .email("organizer.pub." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
                 .build();
         userRepository.save(organizer);
+        userIdsToClean.add(organizer.getId());
 
         User customer = User.builder()
-                .email("buyer.pub@example.com")
+                .email("buyer.pub." + UUID.randomUUID().toString().substring(0, 6) + "@example.com")
                 .password("hash123")
                 .role(Role.USER)
                 .isVerified(true)
                 .build();
         userRepository.save(customer);
+        userIdsToClean.add(customer.getId());
 
         Venue venue = Venue.builder()
                 .name("Zorlu PSM Drama Stage")
                 .city("Istanbul")
-                .address("Besiktas, Istanbul")
+                .address("Besiktas, Istanbul " + UUID.randomUUID().toString().substring(0, 6))
                 .capacity(1000)
                 .build();
         venueRepository.save(venue);
+        venueIdsToClean.add(venue.getId());
 
         LocalDateTime start = LocalDateTime.now().plusDays(25);
         Event publishedEvent = Event.builder()
@@ -169,20 +219,26 @@ class TicketPurchaseSuspendedEventTest {
                 .status(EventStatus.PUBLISHED)
                 .build();
         eventRepository.save(publishedEvent);
+        eventIdsToClean.add(publishedEvent.getId());
 
         Seat seat = Seat.builder()
                 .eventId(publishedEvent.getId())
                 .seatCode("VIP-1")
                 .price(BigDecimal.valueOf(800.00))
-                .status(SeatStatus.AVAILABLE)
+                .status(SeatStatus.LOCKED)
+                .lockedBy(customer.getId())
+                .lockExpiresAt(Instant.now().plusSeconds(600))
                 .build();
         seatRepository.save(seat);
+        seatIdsToClean.add(seat.getId());
 
         TicketPurchaseRequestDto requestDto = TicketPurchaseRequestDto.builder()
                 .userId(customer.getId())
                 .eventId(publishedEvent.getId())
                 .seatId(seat.getId())
                 .build();
+
+        authenticateAs(customer);
 
         // 2. Act
         TicketResponseDto response = ticketService.purchaseTicket(requestDto);

@@ -26,7 +26,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -41,6 +43,9 @@ class SeatServiceTest {
 
     @Mock
     private SeatMapper seatMapper;
+
+    @Mock
+    private SeatLockService seatLockService;
 
     @InjectMocks
     private SeatServiceImpl seatService;
@@ -232,6 +237,7 @@ class SeatServiceTest {
         assertThat(result.getStatus()).isEqualTo(SeatStatus.BLOCKED);
         assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.BLOCKED);
         verify(seatRepository).save(seatEntity);
+        verify(seatLockService).evictHoldKey(seatId);
     }
 
     @Test
@@ -256,6 +262,7 @@ class SeatServiceTest {
         assertThat(result.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
         assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
         verify(seatRepository).save(seatEntity);
+        verify(seatLockService).evictHoldKey(seatId);
     }
 
     @Test
@@ -275,6 +282,7 @@ class SeatServiceTest {
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION));
+        verify(seatLockService, never()).evictHoldKey(any());
     }
 
     @Test
@@ -291,6 +299,7 @@ class SeatServiceTest {
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.SEAT_NOT_FOUND));
+        verify(seatLockService, never()).evictHoldKey(any());
     }
 }
 

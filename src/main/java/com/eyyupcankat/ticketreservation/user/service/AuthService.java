@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.user.service;
 import com.eyyupcankat.ticketreservation.user.dto.AuthLoginRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthRegisterRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.LogoutRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.RefreshTokenRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 
@@ -74,5 +75,36 @@ public interface AuthService {
      * @return Oturum açan kullanıcının temizlenmiş profil yanıtı
      */
     UserResponseDto getCurrentUser();
+
+    /**
+     * Kullanıcının yalnızca mevcut cihazdaki oturumunu kapatır (Tek Cihaz Çıkışı).
+     *
+     * <p><b>İş Kuralları:</b>
+     * <ul>
+     *   <li>Authorization başlığındaki Access Token ve gövdedeki Refresh Token doğrulanır.</li>
+     *   <li>İki token'ın da aynı kimliğe ait olduğu (IDOR koruması) teyit edilir.</li>
+     *   <li>Her iki token'ın {@code jti} kimliği kendi kalan ömürleri kadar Redis kara listesine alınır;
+     *       diğer cihazlardaki oturumlar etkilenmez.</li>
+     * </ul>
+     *
+     * @param authorizationHeader HTTP {@code Authorization: Bearer <token>} başlığı
+     * @param request             Çıkış yapılacak cihazın Refresh Token bilgisini içeren DTO
+     */
+    void logout(String authorizationHeader, LogoutRequestDto request);
+
+    /**
+     * Kullanıcının tüm cihazlardaki aktif oturumlarını sonlandırır (Global Logout).
+     *
+     * <p><b>İş Kuralları:</b>
+     * <ul>
+     *   <li>Mevcut Access Token'ın {@code jti} kimliği kalan ömrü kadar kara listeye alınır.</li>
+     *   <li>Kullanıcıya özel {@code blacklist:user:{email}:revoked_before} zaman damgası epoch saniye
+     *       olarak Refresh Token ömrü kadar Redis'e yazılır; bu andan önce üretilmiş tüm Access ve
+     *       Refresh token'lar geçersiz kılınır.</li>
+     * </ul>
+     *
+     * @param authorizationHeader HTTP {@code Authorization: Bearer <token>} başlığı
+     */
+    void logoutAll(String authorizationHeader);
 }
 

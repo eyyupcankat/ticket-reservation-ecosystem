@@ -23,6 +23,8 @@ class SeatMapperTest {
     void toResponseDto_ShouldMapFields() {
         UUID id = UUID.randomUUID();
         UUID eventId = UUID.randomUUID();
+        UUID lockedBy = UUID.randomUUID();
+        java.time.Instant lockExpiresAt = java.time.Instant.now().plusSeconds(600);
 
         Seat entity = Seat.builder()
                 .eventId(eventId)
@@ -30,6 +32,8 @@ class SeatMapperTest {
                 .price(new BigDecimal("150.00"))
                 .status(SeatStatus.AVAILABLE)
                 .version(1L)
+                .lockedBy(lockedBy)
+                .lockExpiresAt(lockExpiresAt)
                 .build();
         entity.setId(id);
 
@@ -42,6 +46,8 @@ class SeatMapperTest {
         assertThat(responseDto.getPrice()).isEqualByComparingTo("150.00");
         assertThat(responseDto.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
         assertThat(responseDto.getVersion()).isEqualTo(1L);
+        assertThat(responseDto.getLockedBy()).isEqualTo(lockedBy);
+        assertThat(responseDto.getLockExpiresAt()).isEqualTo(lockExpiresAt);
     }
 
     @Test

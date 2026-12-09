@@ -102,5 +102,20 @@ public interface EventService {
      * @return güncellenmiş etkinlik yanıt DTO'su
      */
     EventResponseDto updateEvent(UUID id, EventUpdateRequestDto requestDto);
+
+    /**
+     * Topluluk/fraud şikayet eşiği aşıldığında etkinliği otomatik olarak askıya alır (Fail-Secure)
+     * ve {@code events} önbelleğindeki ilgili kaydı temizler.
+     *
+     * <p><b>Mimarideki Rolü ve DDD Sınırı:</b>
+     * {@code report} modülü etkinlik durumunu doğrudan {@code EventRepository} üzerinden değiştirmek
+     * yerine {@link EventService} sözleşmesi üzerinden bu metodu çağırır. Böylece hem DDD modül sınırı
+     * korunur hem de {@code @CacheEvict} Spring AOP proxy'si üzerinden devreye girerek {@code events}
+     * önbelleğinin transaction commit sonrasında tutarlı biçimde temizlenmesi sağlanır.
+     *
+     * @param eventId askıya alınacak etkinliğin UUID'si
+     * @param reason  otomatik askıya alma gerekçesi
+     */
+    void suspendEventForFraud(UUID eventId, String reason);
 }
 

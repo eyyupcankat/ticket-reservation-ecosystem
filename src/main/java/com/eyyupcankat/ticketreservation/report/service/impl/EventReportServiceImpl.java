@@ -6,6 +6,7 @@ import com.eyyupcankat.ticketreservation.common.security.service.SecurityService
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.event.service.EventService;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportCreateRequestDto;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportResponseDto;
 import com.eyyupcankat.ticketreservation.report.entity.EventReport;
@@ -56,6 +57,7 @@ public class EventReportServiceImpl implements EventReportService {
 
     private final EventReportRepository eventReportRepository;
     private final EventRepository eventRepository;
+    private final EventService eventService;
     private final UserRepository userRepository;
     private final TicketRepository ticketRepository;
     private final SecurityService securityService;
@@ -98,10 +100,9 @@ public class EventReportServiceImpl implements EventReportService {
             if (EventStatus.PUBLISHED.equals(event.getStatus())) {
                 String suspensionReason = "Otomatik güvenlik eşiği aşıldı: " + verifiedPendingReportsCount
                         + " adet doğrulanmış biletli müşteri şikayeti.";
-                event.suspend(suspensionReason);
-                eventRepository.save(event);
-                log.warn("FAIL-SECURE AUTO-SUSPENSION TRIGGERED: Event [{}] ('{}') suspended due to [{}] verified buyer community reports.",
-                        eventId, event.getName(), verifiedPendingReportsCount);
+                // DDD sınırı ve Spring @CacheEvict AOP proxy'sinin devreye girmesi için
+                // eventRepository.save(...) yerine EventService üzerinden askıya alma tetiklenir.
+                eventService.suspendEventForFraud(eventId, suspensionReason);
             }
         }
 

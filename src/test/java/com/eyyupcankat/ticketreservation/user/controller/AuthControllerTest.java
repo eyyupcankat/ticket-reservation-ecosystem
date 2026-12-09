@@ -7,6 +7,7 @@ import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
 import com.eyyupcankat.ticketreservation.user.dto.AuthLoginRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthRegisterRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.LogoutRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.RefreshTokenRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -28,7 +30,9 @@ import java.util.UUID;
 
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -223,6 +227,52 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status", is(401)))
                 .andExpect(jsonPath("$.errorCode", is("1006")));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/logout → Geçerli Authorization başlığı ve refreshToken ile 200 OK dönmeli")
+    void shouldLogoutSingleDeviceSuccessfullyAndReturn200() throws Exception {
+        LogoutRequestDto request = LogoutRequestDto.builder()
+                .refreshToken("valid.refresh.token")
+                .build();
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer valid.access.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.message", is("Logged out successfully from current device.")));
+
+        verify(authService).logout(eq("Bearer valid.access.token"), any(LogoutRequestDto.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/logout → Boş refreshToken gönderildiğinde 400 Bad Request dönmeli")
+    void shouldFailLogoutWhenRefreshTokenIsBlank() throws Exception {
+        LogoutRequestDto invalidRequest = LogoutRequestDto.builder()
+                .refreshToken("")
+                .build();
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer valid.access.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidRequest)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message.refreshToken").exists());
+    }
+
+    @Test
+    @DisplayName("POST /api/v1/auth/logout-all → Geçerli Authorization başlığı ile 200 OK dönmeli")
+    void shouldLogoutAllDevicesSuccessfullyAndReturn200() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/logout-all")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer valid.access.token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is(200)))
+                .andExpect(jsonPath("$.payload.message", is("Logged out successfully from all devices.")));
+
+        verify(authService).logoutAll("Bearer valid.access.token");
     }
 }
 

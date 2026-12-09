@@ -217,5 +217,29 @@ public class SecurityService {
 
         return isEventOrganizer(seat.getEventId());
     }
+
+    /**
+     * Aktif kullanıcının verilen koltuğun geçici kilit sahibi (lockedBy == currentUser.id) veya ADMIN olup olmadığını denetler.
+     *
+     * @param seatId denetlenecek koltuğun UUID'si
+     * @return aktif kullanıcı koltuğu rezerve eden kişiyse veya ADMIN ise {@code true}, aksi halde {@code false}
+     * @throws BaseException koltuk veritabanında bulunamazsa {@link MessageType#SEAT_NOT_FOUND}
+     */
+    @Transactional(readOnly = true)
+    public boolean isSeatLockOwner(UUID seatId) {
+        if (seatId == null) {
+            throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION, "Target seat ID for authorization check cannot be null");
+        }
+
+        User currentUser = getAuthenticatedUser();
+        if (Role.ADMIN.equals(currentUser.getRole())) {
+            return true;
+        }
+
+        Seat seat = seatRepository.findById(seatId)
+                .orElseThrow(() -> new BaseException(MessageType.SEAT_NOT_FOUND, "id", seatId.toString()));
+
+        return seat.getLockedBy() != null && seat.getLockedBy().equals(currentUser.getId());
+    }
 }
 

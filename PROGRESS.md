@@ -180,10 +180,12 @@ com.eyyupcankat.ticketreservation
 - **`venue_seat_maps` Collection:** 50.000 koltuklu devasa salon krokileri (`_id`, `venue_id`, `layout_json`).
 
 ### C. In-Memory Store (Redis)
-- **Distributed Lock Key:** `lock:seat:{seat_id}` (Redisson ile aynı koltuğa eşzamanlı istekleri engelleme).
-- **Hold Lock Key:** `hold:seat:{seat_id}` (TTL: 600 sn - Ödeme ekranındaki 10 dakikalık geçici kilit).
-- **Idempotency Key:** `idempotency:{key}` (TTL: 120 sn - Çift çekim ve mükerrer istek engelleme).
-- **Rate Limit Keys:** `ratelimit:{tier}:{ip_or_user}` (Token Bucket kota takibi).
+- **Distributed Lock Key:** `lock:seat:{seat_id}` ve `lock:scheduler:seat-expiration` (Redisson ile aynı koltuğa eşzamanlı istekleri ve multi-instance cron çakışmalarını engelleme).
+- **Hold Lock Key:** `hold:seat:{seat_id}` (TTL: 600 sn - Ödeme ekranındaki 10 dakikalık geçici kilit ve O(1) Fast-Fail ön-elemesi).
+- **Idempotency Key:** `idempotency:{userId}:{method}:{uri}:{key}` (TTL: 120 sn - Çift çekim ve mükerrer istek engelleme).
+- **Rate Limit Keys:** `bucket:ratelimit:{tier}:{ip_or_user}` (Token Bucket kota takibi).
+- **Token Blacklist Keys:** `blacklist:token:{jti}` (Tek cihaz logout Access/Refresh token iptali) ve `blacklist:user:{email}:revoked_before` (Tüm cihazlardan çıkış zaman damgası).
+- **Read Cache Keys:** `events::{eventId}` (5 dk sabit TTL, `maxIdleTime = 0`) ve `venues::{venueId}` (10 dk sabit TTL, `maxIdleTime = 0`) — Cache-Aside okuma önbelleği ve `setTransactionAware(true)` ile commit sonrası `@CacheEvict`.
 
 ---
 
@@ -250,12 +252,14 @@ com.eyyupcankat.ticketreservation
 * [x] **4.5 Topluluk Tabanlı Güvenlik & Fraud Bildirim Sistemi (Event Reporting & Auto-Suspension):** Flyway V7 ve V8 ile `event_reports` tablosunun ve `is_verified_buyer` kolonunun açılması, `POST /api/v1/events/{id}/reports` ucu, doğrulanmış biletli şikayet eşiği (Threshold: 5 doğrulanmış rapor) aşıldığında State Pattern ile etkinliğin otomatik `SUSPENDED` statüsüne geçirilerek bilet satışının dondurulması, organizatör maskeleme gizliliği ve birim/entegrasyon testleri.
 
 ### 🎯 AŞAMA 5: Yüksek Eşzamanlılık, Redis Distributed Lock, Idempotency & Rate Limiting
-* [ ] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
-* [ ] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
-* [ ] **5.3 Optimistic Locking (ve Race Condition Testleri):** `@Version` ile aynı koltuğa eşzamanlı çift istek simülasyonu ve `OptimisticLockException` testlerinin yazılması.
-* [ ] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
-* [ ] **5.5 Kademeli Rate Limiting (Redis / Bucket4j):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin ve 429 Too Many Requests testlerinin yazılması.
-* [ ] **5.6 Redis Token Blacklist & Güvenli Çıkış (Logout Flow):** `POST /api/v1/auth/logout` ucu ile istemcinin token'ının kalan TTL süresi kadar Redis kara listeye alınması, Refresh Token'ın düşürülmesi ve `JwtAuthenticationFilter` üzerinde zombie token engelleme testleri.
+* [x] **5.1 Redisson Entegrasyonu (ve Kilit Testleri):** `RedissonClient` konfigürasyonu, `DistributedLockService` yazılması ve kilit alma/bırakma testlerinin yapılması.
+* [x] **5.2 Redis TTL & Kilit Mekanizması (ve Asenkron Kilit Açma Testleri):** Ödeme ekranındaki 10 dakikalık `LOCKED` durumu ve TTL süresi bitince otomatik kilit açma mantığının test edilmesi.
+* [x] **5.3 Bilet Satın Alma - Kilit El Sıkışması, Katı Rezervasyon ve Optimistic Locking (ve Race Condition Testleri):** Katı rezervasyon kuralı (Hold-Before-Purchase), `TicketPurchaseTransactionDelegate` ile kilit izolasyonu, IDOR güvenlik doğrulaması, `@Version` Optimistic Locking ve eşzamanlı çift istek testlerinin yazılması.
+* [x] **5.4 AOP Tabanlı Idempotency Mekanizması:** `@Idempotent` özel anotasyonu ve `IdempotencyAspect` ile `/purchase` ve `/refund` uçlarında mükerrer çekim engelleme testleri.
+* [x] **5.5 Kademeli Rate Limiting (Redisson RRateLimiter):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin, TTL yönetiminin ve 429 Too Many Requests testlerinin yazılması.
+* [x] **5.6 Redis Token Blacklist & Güvenli Çıkış (Single-Device & Global Logout):** `POST /api/v1/auth/logout` (tek cihaz: Access + Refresh `jti` blacklist), `POST /api/v1/auth/logout-all` (tüm cihazlar: saniye bazlı `revoked_before` + `iat < revoked_before`) ve `JwtAuthenticationFilter` / refresh akışı zombie token engelleme testleri.
+* [x] **5.7 Redis Dayanıklılık, Fast-Fail Hold & Dağıtık Scheduler Sertleştirme (Resilience & Hardening):** `hold:seat:{seatId}` O(1) Fast-Fail ön-elemesi ve merkezi hold temizliği, `SeatLockExpirationScheduler` için leader-only dağıtık kilit + `Pageable` batch temizliği ve Redis kesintilerinde (`RedisException`) güvenlik/eşzamanlılık katmanlarında fail-closed HTTP 503 yönetimi testleri.
+* [x] **5.8 Redis Okuma Önbelleği (Read Caching — Cache-Aside, Invalidation & Fail-Open):** `JsonJacksonCodec(objectMapper.copy())`, sabit TTL (`maxIdleTime = 0`) ve `setTransactionAware(true)` ile `Event` (5 dk) ve `Venue` (10 dk) detay sorgularında `@Cacheable`; mutasyonlarda (overload ve `EventService` üzerinden DDD uyumlu fraud auto-suspension dahil) `@CacheEvict`; Redis kesintisinde `CacheErrorHandler` ile Fail-Open (DB fallback) ve `IdempotencyAspect` post-commit dual-write sertleştirmesi testleri.
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)
 * [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.

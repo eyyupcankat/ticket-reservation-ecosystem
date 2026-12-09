@@ -3,6 +3,7 @@ package com.eyyupcankat.ticketreservation.user.controller;
 import com.eyyupcankat.ticketreservation.user.dto.AuthLoginRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthRegisterRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.AuthResponseDto;
+import com.eyyupcankat.ticketreservation.user.dto.LogoutRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.RefreshTokenRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 import com.eyyupcankat.ticketreservation.user.service.AuthService;
@@ -11,13 +12,18 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Map;
 
 /**
  * Kimlik doğrulama, kullanıcı kaydı ve token yenileme REST API uç noktaları.
@@ -97,6 +103,46 @@ public class AuthController {
     @ApiResponse(responseCode = "401", description = "Oturum açılmamış veya geçersiz token")
     public UserResponseDto getCurrentUser() {
         return authService.getCurrentUser();
+    }
+
+    /**
+     * POST /api/v1/auth/logout → Mevcut cihazdaki oturumu güvenli biçimde kapatır (Tek Cihaz Çıkışı).
+     *
+     * @param authorizationHeader Bearer Access Token içeren Authorization başlığı
+     * @param request             Cihaza ait Refresh Token bilgisini içeren DTO
+     * @return Çıkış onay mesajı
+     */
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.OK)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Tek cihazdan çıkış", description = "Mevcut cihazın Access ve Refresh token'larını Redis kara listesine alarak oturumu sonlandırır.")
+    @ApiResponse(responseCode = "200", description = "Mevcut cihazdan çıkış başarılı")
+    @ApiResponse(responseCode = "400", description = "Geçersiz veya eksik refreshToken gövdesi")
+    @ApiResponse(responseCode = "401", description = "Oturum açılmamış veya geçersiz token")
+    @ApiResponse(responseCode = "403", description = "Başka kullanıcıya ait refresh token ile çıkış denemesi (IDOR)")
+    public Map<String, String> logout(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorizationHeader,
+            @Valid @RequestBody LogoutRequestDto request) {
+        authService.logout(authorizationHeader, request);
+        return Map.of("message", "Logged out successfully from current device.");
+    }
+
+    /**
+     * POST /api/v1/auth/logout-all → Kullanıcının tüm cihazlardaki oturumlarını sonlandırır (Global Logout).
+     *
+     * @param authorizationHeader Bearer Access Token içeren Authorization başlığı
+     * @return Global çıkış onay mesajı
+     */
+    @PostMapping("/logout-all")
+    @ResponseStatus(HttpStatus.OK)
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "Tüm cihazlardan çıkış", description = "Kullanıcının tüm cihazlardaki eski Access ve Refresh token'larını revoked_before zaman damgası ile geçersiz kılar.")
+    @ApiResponse(responseCode = "200", description = "Tüm cihazlardan çıkış başarılı")
+    @ApiResponse(responseCode = "401", description = "Oturum açılmamış veya geçersiz token")
+    public Map<String, String> logoutAll(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorizationHeader) {
+        authService.logoutAll(authorizationHeader);
+        return Map.of("message", "Logged out successfully from all devices.");
     }
 }
 
