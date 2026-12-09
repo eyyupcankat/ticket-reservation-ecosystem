@@ -265,8 +265,8 @@ class IdempotencyAspectTest {
     }
 
     @Test
-    @DisplayName("bucket.set() RedisException fırlattığında bucket.delete() de başarısız olursa ilk RedisException korunur")
-    void enforceIdempotency_WhenBucketSetThrowsRedisExceptionAndCleanupFails_ShouldPreserveOriginalRedisException() throws Throwable {
+    @DisplayName("İşlem başarılı olduktan sonra bucket.set() RedisException fırlatırsa başarılı sonuç döner ve PROCESSING kilidi silinmez")
+    void enforceIdempotency_WhenBucketSetThrowsRedisExceptionAfterProceed_ShouldReturnResultAndNeverDeleteLock() throws Throwable {
         request.addHeader(IdempotencyAspect.IDEMPOTENCY_HEADER, "req-007");
         given(idempotent.key()).willReturn("");
         given(idempotent.expireTimeMs()).willReturn(120_000L);
@@ -275,16 +275,15 @@ class IdempotencyAspectTest {
         given(bucket.setIfAbsent(anyString(), any(Duration.class))).willReturn(true);
         given(joinPoint.proceed()).willReturn(responseDto);
 
-        RedisException originalRedisException = new RedisException("Redis write timeout on COMPLETED record");
-        RedisException cleanupRedisException = new RedisException("Redis delete timeout during cleanup");
-        willThrow(originalRedisException).given(bucket).set(anyString(), any(Duration.class));
-        given(bucket.delete()).willThrow(cleanupRedisException);
+        willThrow(new RedisException("Redis write timeout on COMPLETED record"))
+                .given(bucket).set(anyString(), any(Duration.class));
 
-        assertThatThrownBy(() -> aspect.enforceIdempotency(joinPoint, idempotent))
-                .isSameAs(originalRedisException);
+        Object result = aspect.enforceIdempotency(joinPoint, idempotent);
 
+        assertThat(result).isEqualTo(responseDto);
+        verify(joinPoint).proceed();
         verify(bucket).set(anyString(), any(Duration.class));
-        verify(bucket).delete();
+        verify(bucket, never()).delete();
     }
 
     private String sha256(String input) throws Exception {

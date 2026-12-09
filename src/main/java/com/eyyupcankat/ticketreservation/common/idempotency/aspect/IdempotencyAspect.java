@@ -46,11 +46,16 @@ import java.util.Objects;
  *   <li><b>JSON Serileştirme ({@code RBucket<String>} + {@code ObjectMapper}):</b> Controller dönüş DTO'su
  *       {@code GlobalResponseHandler} tarafından sarılmadan önce JSON olarak saklanır ve cache hit
  *       durumunda hedef dönüş tipine deserialize edilir.</li>
- *   <li><b>Defansif Hata Temizliği (Defensive Cleanup):</b> Hedef metot herhangi bir istisna
- *       fırlattığında {@code PROCESSING} kilidi Redis'ten silinir, böylece istemci hatayı düzeltip
- *       aynı anahtarla güvenle yeniden deneyebilir. Temizlik çağrısı ({@code bucket.delete()}) ayrı bir
- *       {@code try-catch} bloğu ile sarılarak olası bir Redis kesintisinin asıl iş kuralı veya ilk Redis
+ *   <li><b>Defansif Hata Temizliği (Defensive Cleanup):</b> Hedef metot ({@code joinPoint.proceed()})
+ *       herhangi bir istisna fırlattığında {@code PROCESSING} kilidi Redis'ten silinir, böylece istemci
+ *       hatayı düzeltip aynı anahtarla güvenle yeniden deneyebilir. Temizlik çağrısı ({@code bucket.delete()})
+ *       ayrı bir {@code try-catch} bloğu ile sarılarak olası bir Redis kesintisinin asıl iş kuralı
  *       istisnasını maskelemesi engellenir.</li>
+ *   <li><b>Çift Yazma Koruması (Dual-Write Protection):</b> Hedef metot başarıyla tamamlandıktan sonra
+ *       veritabanı işlemi zaten gerçekleşmiştir. {@code COMPLETED} kaydının Redis'e yazılması ayrı bir
+ *       {@code try-catch (Exception)} bloğu ile izole edilir; Redis kesintisi yaşansa bile başarılı yanıt
+ *       HTTP 503 olarak maskelenmez ve {@code bucket.delete()} çağrılmaz ({@code PROCESSING} kilidi TTL
+ *       sonunda otomatik temizlenir).</li>
  * </ul>
  */
 @Slf4j
@@ -67,6 +72,18 @@ public class IdempotencyAspect {
 
     /**
      * {@link Idempotent} ile işaretlenen metot çağrılarını sararak idempotency yaşam döngüsünü yönetir.
+     *
+     * <p><b>Akış:</b>
+     * <ol>
+     *   <li>{@code Idempotency-Key} başlığını doğrular ve kullanıcı/uç kapsamlı Redis anahtarını üretir.</li>
+     *   <li>{@code setIfAbsent} (atomik SETNX) ile {@code PROCESSING} kilidini almaya çalışır; kilit
+     *       alınamazsa mevcut kaydın durumuna göre cache hit döner veya 409/422 hatası fırlatır.</li>
+     *   <li>Hedef metodu ({@code joinPoint.proceed()}) çalıştırır. Metot hata fırlatırsa dış
+     *       {@code catch} bloğunda {@code PROCESSING} kilidini temizler ve asıl istisnayı korur.</li>
+     *   <li>Metot başarıyla dönerse {@code COMPLETED} kaydını izole bir {@code try-catch} içinde
+     *       Redis'e yazar. Redis yazımı başarısız olsa dahi başarılı iş sonucu istemciye döndürülür
+     *       ve {@code PROCESSING} kilidi silinmez (TTL ile sona erer).</li>
+     * </ol>
      *
      * @param joinPoint  kesilen Controller metodu çağrı noktası
      * @param idempotent anotasyon yapılandırması (TTL vb.)
@@ -105,22 +122,36 @@ public class IdempotencyAspect {
         try {
             Object result = joinPoint.proceed();
 
-            String responseJson = result != null ? objectMapper.writeValueAsString(result) : null;
-            IdempotencyRecord completedRecord = IdempotencyRecord.builder()
-                    .status(IdempotencyStatus.COMPLETED)
-                    .payloadHash(payloadHash)
-                    .responseBodyJson(responseJson)
-                    .build();
+            // Çift Yazma Koruması (Dual-Write Protection):
+            // joinPoint.proceed() başarıyla döndüğünde iş mantığı ve veritabanı işlemi artık kesinleşmiştir.
+            // COMPLETED kaydını Redis'e yazarken oluşabilecek bir serileştirme veya RedisException hatası,
+            // dış catch bloğuna düşmemelidir; aksi halde:
+            //   1) Başarılı iş sonucu istemciye HTTP 503 olarak döner (false failure),
+            //   2) bucket.delete() çalışarak PROCESSING kilidini siler ve istemcinin retry'ında çift işleme yol açar.
+            // Bu nedenle cache yazma adımı izole edilir; hata durumunda uyarı loglanır, PROCESSING kilidi
+            // TTL süresi dolana kadar korunur ve başarılı iş sonucu istemciye döndürülür.
+            try {
+                String responseJson = result != null ? objectMapper.writeValueAsString(result) : null;
+                IdempotencyRecord completedRecord = IdempotencyRecord.builder()
+                        .status(IdempotencyStatus.COMPLETED)
+                        .payloadHash(payloadHash)
+                        .responseBodyJson(responseJson)
+                        .build();
 
-            bucket.set(serializeRecord(completedRecord), ttl);
-            log.debug("Idempotent operation completed and cached under key [{}]", redisKey);
+                bucket.set(serializeRecord(completedRecord), ttl);
+                log.debug("Idempotent operation completed and cached under key [{}]", redisKey);
+            } catch (Exception cacheEx) {
+                log.warn("Idempotent operation succeeded for key [{}], but failed to cache COMPLETED record in Redis. "
+                                + "Returning successful result without masking it as 503; PROCESSING key will expire via TTL [{} ms]. Cause: {}",
+                        redisKey, ttl.toMillis(), cacheEx.getMessage(), cacheEx);
+            }
             return result;
         } catch (Throwable ex) {
             // Defansif Hata Temizliği (Defensive Cleanup):
-            // Hedef metot bir iş kuralı hatası veya bucket.set(...) bir RedisException fırlattığında
-            // PROCESSING kilidini temizlemeyi deneriz. Ancak Redis kesintisi sırasında bucket.delete()
-            // çağrısı ikinci bir istisna fırlatabilir; temizlik hatası asıl iş kuralı veya ilk Redis
-            // istisnasını ASLA maskelememelidir (kayıt TTL süresi dolduğunda zaten otomatik silinecektir).
+            // Yalnızca hedef metot (joinPoint.proceed()) bir iş kuralı veya sistem istisnası fırlattığında
+            // PROCESSING kilidini temizlemeyi deneriz. Redis kesintisi sırasında bucket.delete() çağrısı
+            // ikinci bir istisna fırlatabilir; temizlik hatası asıl iş kuralı istisnasını ASLA maskelememelidir
+            // (kayıt TTL süresi dolduğunda zaten otomatik silinecektir).
             try {
                 bucket.delete();
                 log.debug("Idempotent operation failed; cleared PROCESSING lock for key [{}]", redisKey);

@@ -69,6 +69,7 @@ class DistributedLockIntegrationTest {
         String lockKey = "lock:integration:seat:" + UUID.randomUUID();
 
         ExecutorService executorService = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch endLatch = new CountDownLatch(threadCount);
 
@@ -78,16 +79,17 @@ class DistributedLockIntegrationTest {
         for (int i = 0; i < threadCount; i++) {
             executorService.submit(() -> {
                 try {
-                    // Tüm iş parçacıklarının aynı milisaniyede yarışa başlamasını sağlama
+                    // Tüm thread'lerin başlangıç kapısında hazır beklediğini bildir ve yarışı bekle
+                    readyLatch.countDown();
                     startLatch.await();
 
                     // waitTime: 50ms (Kısa bekleme süresi, kilit boşalmazsa hemen fail olsun)
-                    // leaseTime: 1000ms
-                    distributedLockService.executeWithLock(lockKey, 50L, 1000L, () -> {
+                    // leaseTime: 2000ms
+                    distributedLockService.executeWithLock(lockKey, 50L, 2000L, () -> {
                         successCount.incrementAndGet();
-                        // Kritik bölgede kısa bir süre bekleme yaparak diğer thread'lerin kilit yarışında fail olmasını sağlama
+                        // Kritik bölgede yeterli süre tutarak diğer tüm thread'lerin 50ms waitTime içinde fail olmasını sağlama
                         try {
-                            Thread.sleep(150);
+                            Thread.sleep(300);
                         } catch (InterruptedException ignored) {
                             Thread.currentThread().interrupt();
                         }
@@ -104,7 +106,8 @@ class DistributedLockIntegrationTest {
             });
         }
 
-        // Yarışı başlat
+        // Tüm thread'lerin kapıda hazır olmasını bekle, ardından yarışı aynı anda başlat
+        assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
         startLatch.countDown();
         // Tüm thread'lerin tamamlanmasını bekle
         boolean completedInTime = endLatch.await(5, TimeUnit.SECONDS);

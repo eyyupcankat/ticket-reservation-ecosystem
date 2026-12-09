@@ -20,6 +20,8 @@ import com.eyyupcankat.ticketreservation.venue.entity.Venue;
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -102,11 +104,25 @@ public class EventServiceImpl implements EventService {
     }
 
     /**
-     * ID ile etkinlik getirir.
-     * Soft-delete edilmiş etkinlikler @SQLRestriction ile filtrelenmiş olduğundan
-     * Optional boş gelir ve EVENT_NOT_FOUND fırlatılır.
+     * ID ile etkinlik getirir ve sonucu {@code events} Redis önbelleğinde saklar.
+     *
+     * <p><b>Mimarideki Rolü ve İş Akışı:</b>
+     * Soft-delete edilmiş etkinlikler {@code @SQLRestriction} ile filtrelenmiş olduğundan
+     * {@code Optional} boş gelir ve {@link MessageType#EVENT_NOT_FOUND} fırlatılır.
+     * Başarılı okumalar {@code events} önbelleğine yazılır; sonraki aynı ID'li sorgular
+     * veritabanına gitmeden Redis'ten yanıtlanır.
+     *
+     * <p><b>Önbellek Güvenliği — Rol-Bağımsız (Role-Agnostic) DTO Kuralı:</b>
+     * {@code key = "#id"} yalnızca tüm rollere aynı alanları dönen rol-bağımsız DTO'lar
+     * ({@link EventResponseDto}) döndürülürken güvenlidir. İleride rol/sahiplik kısıtlamaları
+     * veya kullanıcıya özel alan maskeleme eklenirse, yetkilendirme denetimi {@code @Cacheable}
+     * metodunun dışında uygulanmalı ya da önbellek anahtarına rol/kapsam (role/scope) dahil edilmelidir.
+     *
+     * @param id getirilecek etkinliğin UUID'si
+     * @return bulunan etkinliğin rol-bağımsız yanıt DTO'su
      */
     @Override
+    @Cacheable(value = "events", key = "#id")
     @Transactional(readOnly = true)
     public EventResponseDto getEventById(UUID id) {
         Event event = eventRepository.findById(id)
@@ -148,6 +164,7 @@ public class EventServiceImpl implements EventService {
      * </ul>
      */
     @Override
+    @CacheEvict(value = "events", key = "#id")
     @Transactional
     public EventResponseDto updateEventStatus(UUID id, EventStatusChangeRequestDto requestDto) {
         Event event = eventRepository.findById(id)
@@ -185,17 +202,31 @@ public class EventServiceImpl implements EventService {
         return eventMapper.toResponseDto(saved);
     }
 
+    /**
+     * Etkinlik statüsünü günceller (Kolaylık / geriye dönük uyumluluk metodu).
+     *
+     * <p><b>Spring AOP Self-Invocation Koruması:</b>
+     * Bu overload sınıf içi {@code this.updateEventStatus(...)} çağrısı yaptığı için Spring AOP
+     * proxy'si atlanır ve iç metottaki {@code @CacheEvict} tetiklenmez. Bu nedenle {@code @CacheEvict}
+     * her iki overload üzerine de açıkça eklenmiştir.
+     *
+     * @param id     etkinlik UUID
+     * @param status yeni statü
+     * @return güncellenmiş etkinliğin DTO'su
+     */
     @Override
+    @CacheEvict(value = "events", key = "#id")
     @Transactional
     public EventResponseDto updateEventStatus(UUID id, EventStatus status) {
         return updateEventStatus(id, EventStatusChangeRequestDto.builder().targetStatus(status).build());
     }
 
     /**
-     * Etkinliği soft-delete yapar.
+     * Etkinliği soft-delete yapar ve {@code events} önbelleğinden ilgili kaydı temizler.
      * JPA delete() çağrısı @SQLDelete ile UPDATE is_deleted=true'ya dönüştürülür.
      */
     @Override
+    @CacheEvict(value = "events", key = "#id")
     @Transactional
     public void deleteEvent(UUID id) {
         Event event = eventRepository.findById(id)
@@ -222,6 +253,7 @@ public class EventServiceImpl implements EventService {
      * @return güncellenmiş ve onaylanmış etkinlik DTO'su
      */
     @Override
+    @CacheEvict(value = "events", key = "#id")
     @Transactional
     public EventResponseDto verifyEvent(UUID id) {
         Event event = eventRepository.findById(id)
@@ -249,6 +281,7 @@ public class EventServiceImpl implements EventService {
      * @return güncellenmiş etkinlik yanıt DTO'su
      */
     @Override
+    @CacheEvict(value = "events", key = "#id")
     @Transactional
     public EventResponseDto updateEvent(UUID id, EventUpdateRequestDto requestDto) {
         Event event = eventRepository.findById(id)
@@ -297,6 +330,38 @@ public class EventServiceImpl implements EventService {
         Event saved = eventRepository.save(event);
         log.info("Event updated successfully with id=[{}] name=[{}] venue=[{}]", saved.getId(), saved.getName(), venue.getName());
         return eventMapper.toResponseDto(saved);
+    }
+
+    /**
+     * Topluluk/fraud şikayet eşiği aşıldığında etkinliği otomatik olarak askıya alır (Fail-Secure)
+     * ve {@code events} önbelleğindeki ilgili kaydı temizler.
+     *
+     * <p><b>Mimarideki Rolü ve Akış:</b>
+     * <ol>
+     *   <li>Etkinlik veritabanından sorgulanır; bulunamazsa {@link MessageType#EVENT_NOT_FOUND} fırlatılır.</li>
+     *   <li>Etkinlik yalnızca {@link EventStatus#PUBLISHED} durumundaysa State Pattern aracılığıyla
+     *       {@code event.suspend(reason)} çağrılır, veritabanına kaydedilir ve kritik uyarı loglanır.</li>
+     *   <li>{@code @CacheEvict(value = "events", key = "#eventId")} sayesinde transaction commit
+     *       edildikten hemen sonra Redis'teki bayat etkinlik DTO'su temizlenir; böylece bilet satın
+     *       alma veya detay sorgularında eski {@code PUBLISHED} statüsünün önbellekten dönmesi önlenir.</li>
+     * </ol>
+     *
+     * @param eventId askıya alınacak etkinliğin UUID'si
+     * @param reason  otomatik askıya alma gerekçesi
+     */
+    @Override
+    @CacheEvict(value = "events", key = "#eventId")
+    @Transactional
+    public void suspendEventForFraud(UUID eventId, String reason) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new BaseException(MessageType.EVENT_NOT_FOUND, "id", eventId.toString()));
+
+        if (EventStatus.PUBLISHED.equals(event.getStatus())) {
+            event.suspend(reason);
+            eventRepository.save(event);
+            log.warn("FAIL-SECURE AUTO-SUSPENSION TRIGGERED: Event [{}] ('{}') suspended. Reason: {}",
+                    eventId, event.getName(), reason);
+        }
     }
 }
 

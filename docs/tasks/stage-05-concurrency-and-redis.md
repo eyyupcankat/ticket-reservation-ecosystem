@@ -236,7 +236,7 @@ Bu aşamada:
 ---
 
 ### Görev 5.8: Redis Okuma Önbelleği ve Geçersizleştirme (Read Caching — Cache-Aside, Invalidation & Fail-Open)
-- [ ] 1. **Spring Cache, JsonJacksonCodec, Transaction-Aware & Fail-Open CacheErrorHandler Konfigürasyonu:**
+- [x] 1. **Spring Cache, JsonJacksonCodec, Transaction-Aware & Fail-Open CacheErrorHandler Konfigürasyonu:**
   - `pom.xml` içine `spring-boot-starter-cache` eklenmesi (yoksa) ve `@EnableCaching` yapılandırması.
   - `CacheConfig` üzerinde `RedissonSpringCacheManager` bean tanımı:
     - Spring Boot 4.1.0 + Redisson 3.44.0 uyumluluğu ve `EventResponseDto` / `VenueResponseDto` içindeki `LocalDateTime`, `UUID` ve `Map<String, Object>` (`eventDetails`) alanlarının sorunsuz serileştirilmesi için varsayılan codec yerine **`new JsonJacksonCodec(objectMapper.copy())`** (`JavaTimeModule` kayıtlı proje `ObjectMapper`'ının izole kopyası) kullanılır. `objectMapper.copy()` kullanımı zorunludur; böylece Redisson'un default typing / codec yapılandırmasının uygulamanın global HTTP REST JSON `ObjectMapper` bean'ini bozması (yanıtlarına `@class` sızması vb.) önlenir.
@@ -246,7 +246,7 @@ Bu aşamada:
   - **Transaction-Aware Eviction (`setTransactionAware(true)`):** `RedissonSpringCacheManager` üzerinde `setTransactionAware(true)` (veya `TransactionAwareCacheManagerProxy`) etkinleştirilir; böylece `@CacheEvict` mutasyon metodu dönüşünde değil, PostgreSQL transaction'ı **commit edildikten hemen sonra** çalışır ve eşzamanlı okuma isteklerinin commit öncesi eski veriyi cache'e geri yazması (Cache-Aside race condition) engellenir.
   - **Fail-Open Okuma Politikası (`CacheErrorHandler`):** `CachingConfigurer` üzerinden özel `CacheErrorHandler` tanımlanır; okuma önbelleği işlemlerinde (`get`, `put`, `evict`, `clear`) Redis kesintisi yaşanırsa `503` dönülmek yerine uyarı loglanır ve akış doğrudan PostgreSQL'e düşerek (Degraded Mode) kesintisiz devam eder (güvenlik ve concurrency katmanlarındaki Fail-Closed sınırından bilinçli olarak ayrılır).
   - **Bilinçli Kapsam Dışı (Stale Data Koruması):** Yüksek frekanslı yazmaya maruz kalan `Seat` durumu/listesi önbelleğe alınmaz.
-- [ ] 2. **Cache-Aside, Tam Kapsamlı Eviction & Mimari Varsayımlar:**
+- [x] 2. **Cache-Aside, Tam Kapsamlı Eviction & Mimari Varsayımlar:**
   - `EventServiceImpl.getEventById`: `@Cacheable(value = "events", key = "#id")`.
   - `EventServiceImpl` mutasyonları: `updateEvent`, `verifyEvent`, `deleteEvent` ve Spring AOP self-invocation tuzağını önlemek için **`updateEventStatus(UUID, EventStatusChangeRequestDto)` ile `updateEventStatus(UUID, EventStatus)` overload'larının HER İKİSİNE DE** `@CacheEvict(value = "events", key = "#id")` eklenir.
   - **Fraud Auto-Suspension Eviction (DDD Sınırı):** Rapor servisi (`EventReportServiceImpl`) eşik değer aşımında etkinliği otomatik `SUSPENDED` statüsüne çekerken doğrudan `eventRepository.save(...)` ile önbelleği bayat bırakmamalı ve `CacheManager`'a da doğrudan bağlanmamalıdır; bunun yerine **yalnızca `EventService`** üzerinden (örn. `eventService.evictEventCache(eventId)` veya sistem askıya alma metodu) `events` önbelleğinden ilgili `eventId` kaydını temizlemelidir. Böylece `report` bounded context'i, `event` modülünün cache adına ve Redis detaylarına bağımlı kalmaz.
@@ -254,10 +254,10 @@ Bu aşamada:
   - `VenueServiceImpl` mutasyonları (`updateVenue`, `deleteVenue`): `@CacheEvict(value = "venues", key = "#id")`.
   - **Snapshot Politikası (`Venue` $\rightarrow$ `Event`):** `Event.venueName` ve `Event.venueAddress` alanları etkinlik oluşturma anında alınan bilinçli snapshot kopyalarıdır. Bu nedenle `updateVenue` yalnızca `venues` önbelleğini temizler, `events` önbelleğine dokunmaz (bir etkinliğin mekan bilgisi güncellenecekse `PUT /api/v1/events/{id}` çağrısı `events` cache'ini temizler).
   - **Role-Bağımsız Cache Kuralı (Javadoc & Güvenlik Notu):** `getEventById` ve `getVenueById` üzerinde `key = "#id"` kullanımı yalnızca her iki metodun da tüm rollere ortak, role-bağımsız DTO dönmesi koşuluyla güvenlidir. İleride bu uçlara rol/sahiplik kısıtı veya alan maskeleme eklenirse, yetki kontrolü `@Cacheable` metodunun **dışında** (Controller `@PreAuthorize` veya üst servis katmanı) yapılmalı ya da cache anahtarına rol/scope eklenmelidir; bu kural her iki metodun Javadoc'una açıkça not düşülür.
-- [ ] 3. **Ön-Sertleştirme — `IdempotencyAspect` Dual-Write Koruması:**
+- [x] 3. **Ön-Sertleştirme — `IdempotencyAspect` Dual-Write Koruması:**
   - `IdempotencyAspect.enforceIdempotency` içinde `joinPoint.proceed()` başarıyla tamamlanıp DB commit edildikten **sonra** çalışan `bucket.set(serializeRecord(completedRecord), ttl)` çağrısı ayrı bir `try-catch (Exception)` bloğuyla sarılır.
   - Redis bu aşamada hata verirse (`RedisException` vb.) uyarı (`warn`) loglanır ve başarılı `result` istemciye dönülür; böylece bilet DB'de kesilmiş olmasına rağmen kullanıcıya yanlış HTTP `503` dönülmesi önlenir.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `EventCacheIntegrationTest` / `VenueCacheIntegrationTest`:
     - İlk `getById` çağrısında repository'nin 1 kez çağrıldığı, ikinci çağrıda sonucun Redis cache'ten döndüğü (Cache Hit) ve `LocalDateTime` / `eventDetails` alanlarının `JsonJacksonCodec(objectMapper.copy())` ile eksiksiz deserialize edildiği; ayrıca HTTP REST JSON çıktılarının `@class` sızdırmadan izole kaldığı.
     - `update`, her iki `updateEventStatus` overload'ı, `verify`, `delete` ve `EventService` üzerinden tetiklenen fraud auto-suspension mutasyonları sonrasında transaction-aware eviction ile önbelleğin commit sonrası temizlendiği ve sonraki `getById` çağrısında güncel verinin DB'den çekildiği (Cache Eviction).
