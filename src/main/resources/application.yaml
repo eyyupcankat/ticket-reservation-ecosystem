@@ -53,4 +53,12 @@ app:
     events-ttl-minutes: ${CACHE_EVENTS_TTL_MINUTES:5}
     venues-ttl-minutes: ${CACHE_VENUES_TTL_MINUTES:10}
 
+iyzico:
+  mode: ${IYZICO_MODE:mock}
+  base-url: ${IYZICO_BASE_URL:}
+  api-key: ${IYZICO_API_KEY:}
+  secret-key: ${IYZICO_SECRET_KEY:}
+  connect-timeout-ms: ${IYZICO_CONNECT_TIMEOUT_MS:3000}
+  read-timeout-ms: ${IYZICO_READ_TIMEOUT_MS:5000}
+
 

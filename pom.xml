@@ -33,6 +33,8 @@
 		<springdoc.version>3.2.0</springdoc.version>
 		<jjwt.version>0.12.6</jjwt.version>
 		<redisson.version>3.44.0</redisson.version>
+		<resilience4j.version>2.3.0</resilience4j.version>
+		<wiremock.version>3.12.1</wiremock.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -141,6 +143,22 @@
 			<groupId>org.redisson</groupId>
 			<artifactId>redisson</artifactId>
 			<version>${redisson.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-circuitbreaker</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>io.github.resilience4j</groupId>
+			<artifactId>resilience4j-retry</artifactId>
+			<version>${resilience4j.version}</version>
+		</dependency>
+		<dependency>
+			<groupId>org.wiremock</groupId>
+			<artifactId>wiremock-standalone</artifactId>
+			<version>${wiremock.version}</version>
+			<scope>test</scope>
 		</dependency>
 	</dependencies>
 

@@ -84,6 +84,12 @@ public enum MessageType {
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     PAYMENT_FAILED("5001", "Payment processing failed for ticket '%s'. Reason: %s.", HttpStatus.BAD_REQUEST),
+    PAYMENT_GATEWAY_UNAVAILABLE("5002", "Payment gateway is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    PAYMENT_REJECTED("5003", "Payment was rejected by the payment gateway: %s", HttpStatus.BAD_REQUEST),
+    REFUND_GATEWAY_UNAVAILABLE("5004", "Refund service is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    INVALID_PAYMENT_REQUEST("5005", "Invalid payment request: %s", HttpStatus.BAD_REQUEST),
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),

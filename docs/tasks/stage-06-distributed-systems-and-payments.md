@@ -29,12 +29,12 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ## 2. Alt Görevler (Sub-tasks)
 
 ### Görev 6.1: İyzico Ödeme İstemcisi, DIP Mod Geçişi ve Programatik Resilience4j (Payment Gateway, Circuit Breaker & Fallback)
-- [ ] 1. **Bağımlılıklar, Konfigürasyon & Gizli Anahtar Yönetimi:**
+- [x] 1. **Bağımlılıklar, Konfigürasyon & Gizli Anahtar Yönetimi:**
   - `pom.xml` dosyasına Spring Boot 4.1.0 / Java 25 ile %100 uyumlu core Resilience4j modülleri (`io.github.resilience4j:resilience4j-circuitbreaker`, `io.github.resilience4j:resilience4j-retry`) ve test kapsamında `org.wiremock:wiremock-standalone` eklenmesi.
   - `.env.example` ve `application.yaml` içine İyzico ayarlarının (`IYZICO_MODE`, `IYZICO_BASE_URL`, `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_TIMEOUT_MS`) tanımlanması.
   - **Fail-Secure Secrets Kuralı:** `IyzicoProperties` (`@ConfigurationProperties(prefix = "iyzico")`) içinde `apiKey` ve `secretKey` için asla hardcoded fallback değer bırakılmaz; `mode = live` iken eksik kimlik bilgisi başlangıçta fail-fast reddedilir.
   - `common.config.ResilienceConfig`: `CircuitBreakerRegistry` (`slidingWindowSize = 10`, `failureRateThreshold = 50`, `waitDurationInOpenState = 30s`, `permittedNumberOfCallsInHalfOpenState = 3`) ve `RetryRegistry` (`maxAttempts = 3`, `waitDuration = 500ms`, `retryExceptions = PaymentGatewayException`, `ignoreExceptions = PaymentRejectedException`) bean'lerinin programatik tanımlanması.
-- [ ] 2. **DIP Ödeme İstemcisi, Mock/Live Stratejisi ve Dayanıklı Servis:**
+- [x] 2. **DIP Ödeme İstemcisi, Mock/Live Stratejisi ve Dayanıklı Servis:**
   - `payment.client.PaymentClient` interface'i (DIP):
     - `PaymentChargeResult charge(PaymentChargeRequest request)`
     - `PaymentRefundResult refund(PaymentRefundRequest request)`
@@ -44,7 +44,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `payment.service.PaymentService` interface'i ve `PaymentServiceImpl`:
     - `CircuitBreaker.decorateSupplier` ve `Retry.decorateSupplier` (sıra: dışta Retry, içte CircuitBreaker veya politikaya uygun zincir) ile `PaymentClient` çağrılarını korur (AOP proxy self-invocation riski sıfırdır).
     - Fallback / `CallNotPermittedException` veya tükenen retry durumunda sessiz başarı dönmez; fail-secure `BaseException(MessageType.PAYMENT_GATEWAY_UNAVAILABLE, HttpStatus.SERVICE_UNAVAILABLE)` fırlatır.
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `IyzicoPaymentClientWireMockTest`: WireMock ile 200 başarılı ödeme/iade/escrow onayı, 400/402 yetersiz bakiye (retry edilmeden anında `PaymentRejectedException`) ve 500/timeout ağ kesintisi (`PaymentGatewayException`) testleri.
   - `PaymentServiceResilienceTest`: 5xx hatalarında 3 kez retry yapıldığı, 4xx `PaymentRejectedException` durumunda retry yapılmadığı, hata eşiği aşılınca CircuitBreaker'ın `OPEN` durumuna geçip fallback ile `503 Service Unavailable` döndüğünün doğrulanması.
 
