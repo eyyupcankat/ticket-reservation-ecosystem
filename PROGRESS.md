@@ -185,7 +185,7 @@ com.eyyupcankat.ticketreservation
 - **Idempotency Key:** `idempotency:{userId}:{method}:{uri}:{key}` (TTL: 120 sn - Çift çekim ve mükerrer istek engelleme).
 - **Rate Limit Keys:** `bucket:ratelimit:{tier}:{ip_or_user}` (Token Bucket kota takibi).
 - **Token Blacklist Keys:** `blacklist:token:{jti}` (Tek cihaz logout Access/Refresh token iptali) ve `blacklist:user:{email}:revoked_before` (Tüm cihazlardan çıkış zaman damgası).
-- **Read Cache Keys:** `events::{eventId}` (TTL: 5 dk) ve `venues::{venueId}` (TTL: 10 dk) — Cache-Aside okuma önbelleği ve mutasyonlarda `@CacheEvict`.
+- **Read Cache Keys:** `events::{eventId}` (5 dk sabit TTL, `maxIdleTime = 0`) ve `venues::{venueId}` (10 dk sabit TTL, `maxIdleTime = 0`) — Cache-Aside okuma önbelleği ve `setTransactionAware(true)` ile commit sonrası `@CacheEvict`.
 
 ---
 
@@ -259,7 +259,7 @@ com.eyyupcankat.ticketreservation
 * [x] **5.5 Kademeli Rate Limiting (Redisson RRateLimiter):** Tier 1 (120 req/dk), Tier 2 (10 req/dk) ve Tier 3 (10 sn'de 5 req) limit kontrollerinin, TTL yönetiminin ve 429 Too Many Requests testlerinin yazılması.
 * [x] **5.6 Redis Token Blacklist & Güvenli Çıkış (Single-Device & Global Logout):** `POST /api/v1/auth/logout` (tek cihaz: Access + Refresh `jti` blacklist), `POST /api/v1/auth/logout-all` (tüm cihazlar: saniye bazlı `revoked_before` + `iat < revoked_before`) ve `JwtAuthenticationFilter` / refresh akışı zombie token engelleme testleri.
 * [x] **5.7 Redis Dayanıklılık, Fast-Fail Hold & Dağıtık Scheduler Sertleştirme (Resilience & Hardening):** `hold:seat:{seatId}` O(1) Fast-Fail ön-elemesi ve merkezi hold temizliği, `SeatLockExpirationScheduler` için leader-only dağıtık kilit + `Pageable` batch temizliği ve Redis kesintilerinde (`RedisException`) güvenlik/eşzamanlılık katmanlarında fail-closed HTTP 503 yönetimi testleri.
-* [ ] **5.8 Redis Okuma Önbelleği (Read Caching — Cache-Aside, Invalidation & Fail-Open):** `JsonJacksonCodec(objectMapper)` ile `Event` (5 dk TTL) ve `Venue` (10 dk TTL) detay sorgularında `@Cacheable`, mutasyonlarda (overload ve fraud auto-suspension dahil) `@CacheEvict` ve Redis kesintisinde `CacheErrorHandler` ile Fail-Open (DB fallback) testleri.
+* [ ] **5.8 Redis Okuma Önbelleği (Read Caching — Cache-Aside, Invalidation & Fail-Open):** `JsonJacksonCodec(objectMapper.copy())`, sabit TTL (`maxIdleTime = 0`) ve `setTransactionAware(true)` ile `Event` (5 dk) ve `Venue` (10 dk) detay sorgularında `@Cacheable`; mutasyonlarda (overload ve `EventService` üzerinden DDD uyumlu fraud auto-suspension dahil) `@CacheEvict`; Redis kesintisinde `CacheErrorHandler` ile Fail-Open (DB fallback) ve `IdempotencyAspect` post-commit dual-write sertleştirmesi testleri.
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Outbox, Kafka, DLQ, Saga, QR/PDF & GraphQL)
 * [ ] **6.1 İyzico Ödeme & Resilience4j (ve Fallback Testleri):** Dış ödeme çağrılarına `CircuitBreaker` ve `Retry` eklenmesi; MockWebServer/WireMock ile ağ kesintisi ve fallback testlerinin yapılması.

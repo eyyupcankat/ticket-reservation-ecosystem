@@ -26,7 +26,7 @@ Bu aşamada:
    - `SeatLockExpirationScheduler` için `DistributedLockService` tabanlı leader-only dağıtık kilit koruması ve 50.000 koltukluk yüklerde bellek/lease taşmasını önlemek için `Pageable` tabanlı batch temizliği.
    - Redis kesintilerinde (`RedisException`) güvenlik/eşzamanlılık katmanlarında (`GlobalExceptionHandler`, `RateLimitFilter`, `JwtAuthenticationFilter`) fail-closed `503 Service Unavailable` (`MessageType.SERVICE_UNAVAILABLE`) yanıtı dönülmesi ve `IdempotencyAspect` hata temizliğinin (`bucket.delete()`) güvenli `try-catch` ile korunması.
 8. **Redis Okuma Önbelleği (Read Caching — Cache-Aside, Invalidation & Fail-Open):**
-   - Yüksek okuma trafiği alan ve görece seyrek değişen `Event` ve `Venue` detay sorguları için `JsonJacksonCodec(objectMapper)` serileştirmeli, TTL destekli `@Cacheable` + mutasyonlarda (overload ve fraud auto-suspension dahil) `@CacheEvict` ile veritabanı yükünün azaltılması (hızla değişen `Seat` durumu bilinçli olarak cache dışı bırakılır).
+   - Yüksek okuma trafiği alan ve görece seyrek değişen `Event` ve `Venue` detay sorguları için `JsonJacksonCodec(objectMapper.copy())` serileştirmeli, sabit TTL (`maxIdleTime = 0`) destekli `@Cacheable` + mutasyonlarda (overload ve `EventService` üzerinden DDD uyumlu fraud auto-suspension dahil) transaction commit sonrası çalışan (`setTransactionAware(true)`) `@CacheEvict` ile veritabanı yükünün azaltılması (hızla değişen `Seat` durumu bilinçli olarak cache dışı bırakılır).
    - Okuma önbelleğinde Redis kesintisi yaşandığında `503` dönmek yerine özel `CacheErrorHandler` ile **Fail-Open (Degraded Mode)** çalışılarak doğrudan PostgreSQL'den okuma yapılması.
 9. **Katı TDD ve Definition of Done:** Çoklu iş parçacığı (Multi-threading / `ExecutorService`), kilit yarışları (Race Condition), TTL zaman aşımı, Idempotency, AOP, Fail-Closed 503 ve Cache Invalidation testleri eksiksiz yazılacak; `./mvnw clean test` sıfır hata ile geçmeden hiçbir alt görev tamamlandı sayılmayacaktır.
 
@@ -236,25 +236,33 @@ Bu aşamada:
 ---
 
 ### Görev 5.8: Redis Okuma Önbelleği ve Geçersizleştirme (Read Caching — Cache-Aside, Invalidation & Fail-Open)
-- [ ] 1. **Spring Cache, JsonJacksonCodec & Fail-Open CacheErrorHandler Konfigürasyonu:**
+- [ ] 1. **Spring Cache, JsonJacksonCodec, Transaction-Aware & Fail-Open CacheErrorHandler Konfigürasyonu:**
   - `pom.xml` içine `spring-boot-starter-cache` eklenmesi (yoksa) ve `@EnableCaching` yapılandırması.
   - `CacheConfig` üzerinde `RedissonSpringCacheManager` bean tanımı:
-    - Spring Boot 4.1.0 + Redisson 3.44.0 uyumluluğu ve `EventResponseDto` / `VenueResponseDto` içindeki `LocalDateTime`, `UUID` ve `Map<String, Object>` (`eventDetails`) alanlarının sorunsuz serileştirilmesi için varsayılan codec yerine **`new JsonJacksonCodec(objectMapper)`** (`JavaTimeModule` kayıtlı proje `ObjectMapper`'ı) kullanılır.
-    - `events` önbelleği: 5 dakika TTL (`maxIdleTime` / `ttl`).
-    - `venues` önbelleği: 10 dakika TTL.
+    - Spring Boot 4.1.0 + Redisson 3.44.0 uyumluluğu ve `EventResponseDto` / `VenueResponseDto` içindeki `LocalDateTime`, `UUID` ve `Map<String, Object>` (`eventDetails`) alanlarının sorunsuz serileştirilmesi için varsayılan codec yerine **`new JsonJacksonCodec(objectMapper.copy())`** (`JavaTimeModule` kayıtlı proje `ObjectMapper`'ının izole kopyası) kullanılır. `objectMapper.copy()` kullanımı zorunludur; böylece Redisson'un default typing / codec yapılandırmasının uygulamanın global HTTP REST JSON `ObjectMapper` bean'ini bozması (yanıtlarına `@class` sızması vb.) önlenir.
+    - `events` önbelleği: 5 dakika sabit TTL (`ttl = 5 dk`, `maxIdleTime = 0`).
+    - `venues` önbelleği: 10 dakika sabit TTL (`ttl = 10 dk`, `maxIdleTime = 0`).
+    - Sliding expiration yerine sabit TTL uygulamak için `maxIdleTime = 0` açıkça belirtilir.
+  - **Transaction-Aware Eviction (`setTransactionAware(true)`):** `RedissonSpringCacheManager` üzerinde `setTransactionAware(true)` (veya `TransactionAwareCacheManagerProxy`) etkinleştirilir; böylece `@CacheEvict` mutasyon metodu dönüşünde değil, PostgreSQL transaction'ı **commit edildikten hemen sonra** çalışır ve eşzamanlı okuma isteklerinin commit öncesi eski veriyi cache'e geri yazması (Cache-Aside race condition) engellenir.
   - **Fail-Open Okuma Politikası (`CacheErrorHandler`):** `CachingConfigurer` üzerinden özel `CacheErrorHandler` tanımlanır; okuma önbelleği işlemlerinde (`get`, `put`, `evict`, `clear`) Redis kesintisi yaşanırsa `503` dönülmek yerine uyarı loglanır ve akış doğrudan PostgreSQL'e düşerek (Degraded Mode) kesintisiz devam eder (güvenlik ve concurrency katmanlarındaki Fail-Closed sınırından bilinçli olarak ayrılır).
   - **Bilinçli Kapsam Dışı (Stale Data Koruması):** Yüksek frekanslı yazmaya maruz kalan `Seat` durumu/listesi önbelleğe alınmaz.
-- [ ] 2. **Cache-Aside & Tam Kapsamlı Cache Invalidation Entegrasyonu:**
+- [ ] 2. **Cache-Aside, Tam Kapsamlı Eviction & Mimari Varsayımlar:**
   - `EventServiceImpl.getEventById`: `@Cacheable(value = "events", key = "#id")`.
   - `EventServiceImpl` mutasyonları: `updateEvent`, `verifyEvent`, `deleteEvent` ve Spring AOP self-invocation tuzağını önlemek için **`updateEventStatus(UUID, EventStatusChangeRequestDto)` ile `updateEventStatus(UUID, EventStatus)` overload'larının HER İKİSİNE DE** `@CacheEvict(value = "events", key = "#id")` eklenir.
-  - **Fraud Auto-Suspension Eviction:** Rapor servisi (`EventReportServiceImpl`) eşik değer aşımında etkinliği otomatik `SUSPENDED` statüsüne çekerken doğrudan `eventRepository.save(...)` ile önbelleği bayat bırakmamalı; `EventService` üzerinden veya `CacheManager` aracılığıyla `events` önbelleğinden ilgili `eventId` kaydını anında silmelidir.
+  - **Fraud Auto-Suspension Eviction (DDD Sınırı):** Rapor servisi (`EventReportServiceImpl`) eşik değer aşımında etkinliği otomatik `SUSPENDED` statüsüne çekerken doğrudan `eventRepository.save(...)` ile önbelleği bayat bırakmamalı ve `CacheManager`'a da doğrudan bağlanmamalıdır; bunun yerine **yalnızca `EventService`** üzerinden (örn. `eventService.evictEventCache(eventId)` veya sistem askıya alma metodu) `events` önbelleğinden ilgili `eventId` kaydını temizlemelidir. Böylece `report` bounded context'i, `event` modülünün cache adına ve Redis detaylarına bağımlı kalmaz.
   - `VenueServiceImpl.getVenueById`: `@Cacheable(value = "venues", key = "#id")`.
   - `VenueServiceImpl` mutasyonları (`updateVenue`, `deleteVenue`): `@CacheEvict(value = "venues", key = "#id")`.
-- [ ] 3. **TDD Test Paketi:**
+  - **Snapshot Politikası (`Venue` $\rightarrow$ `Event`):** `Event.venueName` ve `Event.venueAddress` alanları etkinlik oluşturma anında alınan bilinçli snapshot kopyalarıdır. Bu nedenle `updateVenue` yalnızca `venues` önbelleğini temizler, `events` önbelleğine dokunmaz (bir etkinliğin mekan bilgisi güncellenecekse `PUT /api/v1/events/{id}` çağrısı `events` cache'ini temizler).
+  - **Role-Bağımsız Cache Kuralı (Javadoc & Güvenlik Notu):** `getEventById` ve `getVenueById` üzerinde `key = "#id"` kullanımı yalnızca her iki metodun da tüm rollere ortak, role-bağımsız DTO dönmesi koşuluyla güvenlidir. İleride bu uçlara rol/sahiplik kısıtı veya alan maskeleme eklenirse, yetki kontrolü `@Cacheable` metodunun **dışında** (Controller `@PreAuthorize` veya üst servis katmanı) yapılmalı ya da cache anahtarına rol/scope eklenmelidir; bu kural her iki metodun Javadoc'una açıkça not düşülür.
+- [ ] 3. **Ön-Sertleştirme — `IdempotencyAspect` Dual-Write Koruması:**
+  - `IdempotencyAspect.enforceIdempotency` içinde `joinPoint.proceed()` başarıyla tamamlanıp DB commit edildikten **sonra** çalışan `bucket.set(serializeRecord(completedRecord), ttl)` çağrısı ayrı bir `try-catch (Exception)` bloğuyla sarılır.
+  - Redis bu aşamada hata verirse (`RedisException` vb.) uyarı (`warn`) loglanır ve başarılı `result` istemciye dönülür; böylece bilet DB'de kesilmiş olmasına rağmen kullanıcıya yanlış HTTP `503` dönülmesi önlenir.
+- [ ] 4. **TDD Test Paketi:**
   - `EventCacheIntegrationTest` / `VenueCacheIntegrationTest`:
-    - İlk `getById` çağrısında repository'nin 1 kez çağrıldığı, ikinci çağrıda sonucun Redis cache'ten döndüğü (Cache Hit) ve `LocalDateTime` / `eventDetails` alanlarının `JsonJacksonCodec` ile eksiksiz deserialize edildiği.
-    - `update`, her iki `updateEventStatus` overload'ı, `verify`, `delete` ve fraud auto-suspension mutasyonları sonrasında önbelleğin temizlendiği ve sonraki `getById` çağrısında güncel verinin DB'den çekildiği (Cache Eviction).
+    - İlk `getById` çağrısında repository'nin 1 kez çağrıldığı, ikinci çağrıda sonucun Redis cache'ten döndüğü (Cache Hit) ve `LocalDateTime` / `eventDetails` alanlarının `JsonJacksonCodec(objectMapper.copy())` ile eksiksiz deserialize edildiği; ayrıca HTTP REST JSON çıktılarının `@class` sızdırmadan izole kaldığı.
+    - `update`, her iki `updateEventStatus` overload'ı, `verify`, `delete` ve `EventService` üzerinden tetiklenen fraud auto-suspension mutasyonları sonrasında transaction-aware eviction ile önbelleğin commit sonrası temizlendiği ve sonraki `getById` çağrısında güncel verinin DB'den çekildiği (Cache Eviction).
   - `CacheErrorHandlerTest`: Redis okuma/yazma sırasında `RedisException` fırlatıldığında `CacheErrorHandler`'ın hatayı yutup logladığı ve `getEventById` / `getVenueById` çağrılarının PostgreSQL'den veri dönerek çalışmaya devam ettiği (Fail-Open).
+  - `IdempotencyAspectTest` güncellemesi: `joinPoint.proceed()` başarılı olduktan sonra `bucket.set(completedRecord)` çağrısı `RedisException` fırlattığında uyarı loglanıp başarılı sonucun maskelenmeden döndüğünün doğrulanması.
 
 ---
 
@@ -267,6 +275,6 @@ Aşama 5'in tamamlanmış sayılması için aşağıdaki kriterlerin tümü sağ
 5. `@Idempotent` anotasyonu aynı `Idempotency-Key` ile gelen mükerrer istekleri engellemeli ve ikinci kez bilet basmamalıdır.
 6. Aşırı istek gönderen istemcilere HTTP 429 Too Many Requests ve `X-Rate-Limit-Retry-After-Seconds` başlığı dönülmelidir.
 7. Tek cihaz (`/logout`) veya tüm cihazlar (`/logout-all`) için çıkış yapılmış JWT Access/Refresh token'lar ile hiçbir API ucu çağrılamamalı, aynı saniyede yeniden giriş yapan taze token'lar yanlışlıkla reddedilmemelidir.
-8. Redis erişim kesintisinde (`RedisException`) güvenlik ve eşzamanlılık katmanları (filtre, kilit, idempotency, blacklist) fail-closed davranarak standart `ApiError` ile HTTP `503 Service Unavailable` dönmeli; `IdempotencyAspect` cleanup işlemi asıl hatayı maskelememelidir.
-9. `Event` ve `Venue` detay sorguları `JsonJacksonCodec(objectMapper)` kullanan Redis Cache-Aside (`@Cacheable`) ile hızlandırılmalı, mutasyonlarda (overload ve fraud auto-suspension dahil) `@CacheEvict` ile bayat veri (stale data) engellenmeli ve Redis kesintisinde `CacheErrorHandler` ile Fail-Open (DB fallback) çalışmalıdır.
+8. Redis erişim kesintisinde (`RedisException`) güvenlik ve eşzamanlılık katmanları (filtre, kilit, idempotency, blacklist) fail-closed davranarak standart `ApiError` ile HTTP `503 Service Unavailable` dönmeli; `IdempotencyAspect` cleanup işlemi asıl hatayı maskelememeli ve `joinPoint.proceed()` sonrası `bucket.set(...)` dual-write hatasında başarılı iş sonucu korunmalıdır.
+9. `Event` ve `Venue` detay sorguları `JsonJacksonCodec(objectMapper.copy())` kullanan, sabit TTL (`maxIdleTime = 0`) ve `setTransactionAware(true)` özellikli Redis Cache-Aside (`@Cacheable`) ile hızlandırılmalı; mutasyonlarda (overload ve `EventService` üzerinden DDD uyumlu fraud auto-suspension dahil) `@CacheEvict` ile bayat veri (stale data) engellenmeli ve Redis kesintisinde `CacheErrorHandler` ile Fail-Open (DB fallback) çalışmalıdır.
 10. `./mvnw clean test` komutu **0 hata, 0 başarısızlık** ile tamamlanmalıdır.
