@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.event.dto.EventMetadataDto;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.payment.enums.SubMerchantType;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.eyyupcankat.ticketreservation.user.repository.UserRepository;
@@ -73,6 +74,10 @@ public class DataInitializer implements CommandLineRunner {
                 .password(passwordEncoder.encode("org123"))
                 .role(Role.ORGANIZER)
                 .isVerified(true)
+                .subMerchantKey("mock-sub-merchant-organizer1")
+                .subMerchantType(SubMerchantType.PERSONAL)
+                .identityMasked("*******1234")
+                .ibanMasked("TR** **** **** **** **34")
                 .build();
 
         User unverifiedOrganizer = User.builder()

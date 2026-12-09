@@ -1,6 +1,9 @@
 package com.eyyupcankat.ticketreservation.user.controller;
 
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
+import com.eyyupcankat.ticketreservation.payment.dto.SubMerchantOnboardingRequestDto;
+import com.eyyupcankat.ticketreservation.payment.dto.SubMerchantResponseDto;
+import com.eyyupcankat.ticketreservation.payment.service.SubMerchantService;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
@@ -12,6 +15,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -50,6 +54,7 @@ import java.util.UUID;
 public class UserController {
 
     private final UserService userService;
+    private final SubMerchantService subMerchantService;
 
     /**
      * POST /api/v1/users → Yeni kullanıcı kaydı oluşturur. Yalnızca sistem yöneticileri (ADMIN) erişebilir.
@@ -173,5 +178,32 @@ public class UserController {
             @PathVariable UUID id,
             @RequestParam(required = false, defaultValue = "true") boolean suspended) {
         return userService.suspendUser(id, suspended);
+    }
+
+    /**
+     * POST /api/v1/users/sub-merchant → Kimliği doğrulanmış organizatör için Pazaryeri
+     * (Marketplace) alt üye işyeri (Sub-Merchant KYC) kaydı oluşturur.
+     *
+     * <p><b>Güvenlik &amp; Mimari İlkeler:</b>
+     * <ul>
+     *   <li><b>RBAC:</b> Yalnızca {@code ORGANIZER} rolüne sahip kullanıcılar erişebilir
+     *       ({@code @PreAuthorize("hasRole('ORGANIZER')")}).</li>
+     *   <li><b>IDOR Koruması:</b> Hedef organizatör istek gövdesinden değil, doğrudan
+     *       Spring Security {@link Authentication#getName()} üzerinden çözülür.</li>
+     *   <li><b>KVKK &amp; Doğrulama:</b> {@code @Valid} ile TR IBAN (Mod-97), TCKN/VKN
+     *       algoritması ve çapraz alan kuralları controller girişinde doğrulanır; ham
+     *       kimlik/IBAN değerleri asla veritabanına yazılmaz.</li>
+     * </ul>
+     *
+     * @param requestDto     IBAN, TCKN/VKN ve işletme bilgilerini içeren doğrulanmış istek DTO'su
+     * @param authentication Spring Security kimlik doğrulama nesnesi (e-posta için)
+     * @return Oluşturulan {@code subMerchantKey}, maskelenmiş KVKK alanları ve doğrulama durumu
+     */
+    @PostMapping("/sub-merchant")
+    @PreAuthorize("hasRole('ORGANIZER')")
+    public SubMerchantResponseDto onboardSubMerchant(
+            @Valid @RequestBody SubMerchantOnboardingRequestDto requestDto,
+            Authentication authentication) {
+        return subMerchantService.onboardSubMerchant(authentication.getName(), requestDto);
     }
 }

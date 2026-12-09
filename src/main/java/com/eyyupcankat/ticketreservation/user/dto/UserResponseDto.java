@@ -1,5 +1,6 @@
 package com.eyyupcankat.ticketreservation.user.dto;
 
+import com.eyyupcankat.ticketreservation.payment.enums.SubMerchantType;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
@@ -33,6 +34,13 @@ public class UserResponseDto {
 
     @JsonProperty("isSuspended")
     private boolean isSuspended;
+
+    private SubMerchantType subMerchantType;
+    private String identityMasked;
+    private String ibanMasked;
+
+    @JsonProperty("isPayoutFrozen")
+    private boolean isPayoutFrozen;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

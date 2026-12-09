@@ -17,6 +17,7 @@ import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
+import com.eyyupcankat.ticketreservation.payment.service.SubMerchantService;
 import com.eyyupcankat.ticketreservation.report.controller.EventReportController;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportCreateRequestDto;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportResponseDto;
@@ -151,6 +152,9 @@ class SecurityRbacTest {
         // Domain Service Mocks
         @MockitoBean
         private UserService userService;
+
+        @MockitoBean
+        private SubMerchantService subMerchantService;
 
         @MockitoBean
         private VenueService venueService;

@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.payment.service.SubMerchantService;
 import com.eyyupcankat.ticketreservation.user.dto.UserCreateRequestDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserResponseDto;
 import com.eyyupcankat.ticketreservation.user.dto.UserRoleUpdateRequestDto;
@@ -62,6 +63,9 @@ class UserControllerTest {
 
     @Mock
     private UserService userService;
+
+    @Mock
+    private SubMerchantService subMerchantService;
 
     @InjectMocks
     private UserController userController;

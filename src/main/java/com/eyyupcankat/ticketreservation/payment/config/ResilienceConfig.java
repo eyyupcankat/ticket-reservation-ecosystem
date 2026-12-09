@@ -46,6 +46,17 @@ public class ResilienceConfig {
     public static final String IYZICO_PAYMENT_RESILIENCE_NAME = "iyzicoPayment";
 
     /**
+     * Iyzico alt üye işyeri (Sub-Merchant KYC) kayıt çağrıları için kullanılan
+     * CircuitBreaker ve Retry örneklerinin ortak kayıt adı.
+     *
+     * <p><b>Neden Ayrı Bir Resilience Örneği?</b>
+     * Hata izolasyonu (bulkhead) sağlamak için ödeme tahsilat ({@code iyzicoPayment}) ve
+     * organizatör KYC ({@code iyzicoSubMerchant}) devre kesicileri birbirinden ayrılmıştır.
+     * Böylece KYC uç noktasındaki olası bir kesinti bilet satış ödemelerini durdurmaz.
+     */
+    public static final String IYZICO_SUB_MERCHANT_RESILIENCE_NAME = "iyzicoSubMerchant";
+
+    /**
      * Uygulama genelindeki {@link CircuitBreaker} örneklerini yöneten merkezi kayıt defterini
      * (registry) oluşturur.
      *
@@ -80,19 +91,25 @@ public class ResilienceConfig {
      */
     @Bean
     public CircuitBreaker iyzicoPaymentCircuitBreaker(CircuitBreakerRegistry circuitBreakerRegistry) {
-        CircuitBreakerConfig config = CircuitBreakerConfig.custom()
-                .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
-                .slidingWindowSize(10)
-                .minimumNumberOfCalls(5)
-                .failureRateThreshold(50f)
-                .waitDurationInOpenState(Duration.ofSeconds(30))
-                .permittedNumberOfCallsInHalfOpenState(3)
-                // Yalnızca geçici ağ/sunucu arızalarını hata oranına dahil et; iş kuralı redlerini yok say.
-                .recordExceptions(PaymentGatewayException.class)
-                .ignoreExceptions(PaymentRejectedException.class)
-                .build();
+        return circuitBreakerRegistry.circuitBreaker(
+                IYZICO_PAYMENT_RESILIENCE_NAME, buildIyzicoCircuitBreakerConfig());
+    }
 
-        return circuitBreakerRegistry.circuitBreaker(IYZICO_PAYMENT_RESILIENCE_NAME, config);
+    /**
+     * Iyzico alt üye işyeri (Sub-Merchant KYC) çağrılarını koruyan {@link CircuitBreaker} bean'ini
+     * oluşturur ve {@link CircuitBreakerRegistry} içerisine {@value #IYZICO_SUB_MERCHANT_RESILIENCE_NAME}
+     * adıyla kaydeder.
+     *
+     * <p>Ödeme devre kesicisiyle aynı eşik değerlerini kullanır; ancak ayrı bir kayıt adı
+     * sayesinde KYC kesintileri ödeme tahsilat devresini tetiklemez.
+     *
+     * @param circuitBreakerRegistry Devre kesicinin kaydedileceği merkezi kayıt defteri
+     * @return Iyzico alt üye işyeri çağrıları için yapılandırılmış {@link CircuitBreaker} örneği
+     */
+    @Bean
+    public CircuitBreaker iyzicoSubMerchantCircuitBreaker(CircuitBreakerRegistry circuitBreakerRegistry) {
+        return circuitBreakerRegistry.circuitBreaker(
+                IYZICO_SUB_MERCHANT_RESILIENCE_NAME, buildIyzicoCircuitBreakerConfig());
     }
 
     /**
@@ -109,14 +126,45 @@ public class ResilienceConfig {
      */
     @Bean
     public Retry iyzicoPaymentRetry(RetryRegistry retryRegistry) {
-        RetryConfig config = RetryConfig.custom()
+        return retryRegistry.retry(
+                IYZICO_PAYMENT_RESILIENCE_NAME, buildIyzicoRetryConfig());
+    }
+
+    /**
+     * Iyzico alt üye işyeri (Sub-Merchant KYC) çağrılarında geçici ağ/sunucu hatalarını
+     * telafi eden {@link Retry} bean'ini oluşturur ve {@link RetryRegistry} içerisine
+     * {@value #IYZICO_SUB_MERCHANT_RESILIENCE_NAME} adıyla kaydeder.
+     *
+     * @param retryRegistry Yeniden deneme politikasının kaydedileceği merkezi kayıt defteri
+     * @return Iyzico alt üye işyeri çağrıları için yapılandırılmış {@link Retry} örneği
+     */
+    @Bean
+    public Retry iyzicoSubMerchantRetry(RetryRegistry retryRegistry) {
+        return retryRegistry.retry(
+                IYZICO_SUB_MERCHANT_RESILIENCE_NAME, buildIyzicoRetryConfig());
+    }
+
+    private CircuitBreakerConfig buildIyzicoCircuitBreakerConfig() {
+        return CircuitBreakerConfig.custom()
+                .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+                .slidingWindowSize(10)
+                .minimumNumberOfCalls(5)
+                .failureRateThreshold(50f)
+                .waitDurationInOpenState(Duration.ofSeconds(30))
+                .permittedNumberOfCallsInHalfOpenState(3)
+                // Yalnızca geçici ağ/sunucu arızalarını hata oranına dahil et; iş kuralı redlerini yok say.
+                .recordExceptions(PaymentGatewayException.class)
+                .ignoreExceptions(PaymentRejectedException.class)
+                .build();
+    }
+
+    private RetryConfig buildIyzicoRetryConfig() {
+        return RetryConfig.custom()
                 .maxAttempts(3)
                 .waitDuration(Duration.ofMillis(200))
-                // Yalnızca geçici altyapı hatalarını yeniden dene; kart reddini veya OPEN devre hatasını deneme.
+                // Yalnızca geçici altyapı hatalarını yeniden dene; iş kuralı reddini veya OPEN devre hatasını deneme.
                 .retryExceptions(PaymentGatewayException.class)
                 .ignoreExceptions(PaymentRejectedException.class, CallNotPermittedException.class)
                 .build();
-
-        return retryRegistry.retry(IYZICO_PAYMENT_RESILIENCE_NAME, config);
     }
 }

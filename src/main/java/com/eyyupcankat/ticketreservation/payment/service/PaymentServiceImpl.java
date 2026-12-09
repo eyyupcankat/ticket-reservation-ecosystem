@@ -13,6 +13,7 @@ import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.retry.Retry;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -49,10 +50,12 @@ public class PaymentServiceImpl implements PaymentService {
      * @param circuitBreaker Ödeme ağ geçidi çağrılarını koruyan {@link CircuitBreaker} bean'i
      * @param retry          Geçici ağ geçidi hatalarında tekrar deneme uygulayan {@link Retry} bean'i
      */
+    // Birden fazla CircuitBreaker/Retry bean'i tanımlı olduğundan (payment ve subMerchant)
+    // NoUniqueBeanDefinitionException önlemek için @Qualifier ile açıkça ödeme bean'leri seçilir.
     public PaymentServiceImpl(
             PaymentClient paymentClient,
-            CircuitBreaker circuitBreaker,
-            Retry retry) {
+            @Qualifier("iyzicoPaymentCircuitBreaker") CircuitBreaker circuitBreaker,
+            @Qualifier("iyzicoPaymentRetry") Retry retry) {
         this.paymentClient = Objects.requireNonNull(paymentClient, "PaymentClient must not be null");
         this.circuitBreaker = Objects.requireNonNull(circuitBreaker, "CircuitBreaker must not be null");
         this.retry = Objects.requireNonNull(retry, "Retry must not be null");

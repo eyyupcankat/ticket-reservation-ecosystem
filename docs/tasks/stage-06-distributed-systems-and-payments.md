@@ -53,7 +53,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ---
 
 ### Görev 6.2: Sıfır-İnsan Otomatik KYC (Iyzico Sub-Merchant Onboarding), KVKK Tokenization & Partial Unique Index
-- [ ] 1. **Veritabanı Şema Güncellemesi (Flyway V10):**
+- [x] 1. **Veritabanı Şema Güncellemesi (Flyway V10):**
   - `V10__add_sub_merchant_escrow_and_partial_ticket_index.sql`:
     - `users` tablosuna (**KVKK Tokenization — düz metin TCKN/VKN/IBAN tutulmaz**):
       - `sub_merchant_key VARCHAR(255) UNIQUE`
@@ -77,7 +77,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - `idx_tickets_payout_status_event` ve `idx_users_payout_frozen` indekslerinin oluşturulması.
   - `User.java` ve `Ticket.java` varlıklarının güncellenmesi (`Ticket.seatId` üzerinden `@Column(unique = true)` kaldırılır, DDL Partial Unique Index'e bırakılır; `PayoutStatus` ve `SubMerchantType` enum'ları ile `platformCommission`, `organizerNetAmount`, `usedAt`, `escrowApprovedAt` alanları eklenir).
   - **KYC'siz Organizatör Kuralı (6.5 & `DataInitializer` Uyumu):** Organizatörün `subMerchantKey`'i olmadan (`subMerchantKey == null`) bilet satışı fail-secure `BaseException(MessageType.ORGANIZER_KYC_REQUIRED, HttpStatus.CONFLICT)` ile reddedilir (`DataInitializer` `dev` organizatörlerine de test amaçlı mock `subMerchantKey` atanır).
-- [ ] 2. **Sub-Merchant Client (Live/Mock), Servis & Maskeleme:**
+- [x] 2. **Sub-Merchant Client (Live/Mock), Servis & Maskeleme:**
   - `payment.client.SubMerchantClient` interface'i (DIP), `IyzicoSubMerchantClient` (`iyzico.mode=live`, Resilience4j korumalı) ve `MockSubMerchantClient` (`iyzico.mode=mock`).
   - `payment.dto.SubMerchantOnboardingRequestDto`:
     - `@NotNull SubMerchantType subMerchantType`, geçerli TR `iban` (`@Pattern`), şahıs/şahıs şirketi için 11 haneli `tckn` veya sermaye şirketi için 10 haneli `vkn` çapraz alan (cross-field) validasyonu.
@@ -86,9 +86,9 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - Yalnızca `Role.ORGANIZER` ve `!isSuspended` kullanıcılar başvurabilir; zaten `subMerchantKey` sahibi olan organizatörün mükerrer başvurusu `409 Conflict` (`SUB_MERCHANT_ALREADY_REGISTERED`) ile reddedilir.
     - İyzico doğrulaması başarılı olduğunda ham TCKN/VKN/IBAN bellekten düşürülür; DB'ye yalnızca `subMerchantKey`, `identityMasked`, `ibanMasked` ve `isVerified = true` yazılır.
     - İyzico doğrulaması başarısız olursa `isVerified` kesinlikle `false` kalır ve fail-secure `BaseException(SUB_MERCHANT_VERIFICATION_FAILED)` fırlatılır.
-- [ ] 3. **REST API Ucu:**
+- [x] 3. **REST API Ucu:**
   - `POST /api/v1/users/sub-merchant`: `@PreAuthorize("hasRole('ORGANIZER')")` (aktif JWT kullanıcısı üzerinden IDOR-güvenli işlem).
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `SubMerchantServiceTest` (Unit): Bireysel (TCKN) ve kurumsal (VKN) onboarding, DB'ye düz metin hassas veri yazılmayıp maskeli özet + `subMerchantKey` kaydedildiği, `isVerified = true` geçişi, mükerrer kayıt 409 ve Iyzico ret durumunda `isVerified = false` doğrulamaları.
   - `TicketPartialUniqueIndexTest` (`@DataJpaTest`): Aynı `seat_id` için `CANCELLED`/`REFUNDED` bilet varken yeni `PENDING` bilet açılabildiği, ancak iki aktif (`PENDING`/`COMPLETED`) biletin PostgreSQL tarafından reddedildiğinin testi.
   - `SubMerchantControllerTest` (`@WebMvcTest`): `ORGANIZER` 200 OK, `USER` 403, anonim 401 ve geçersiz IBAN/TCKN 400 testleri.
@@ -112,7 +112,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `Pageable` (`PageRequest.of(0, 100)`) ile `OutboxStatus.PENDING` kayıtlar öncelik sırasıyla (`priority DESC, createdAt ASC`) çekilir.
   - **Kayıt Bazlı Kısa Transaction İzolasyonu:** 100'lük batch tek `@Transactional` içinde dönmez; her kayıt Kafka'ya iletildikten sonra kendi bağımsız kısa transaction'ında (`TransactionTemplate` / `REQUIRES_NEW`) `status = SENT`, `processedAt = Instant.now()` güncellenir (50. kayıtta hata çıkması ilk 49'unu geri almaz / mükerrer gönderime yol açmaz).
   - Hata durumunda yine kayıt bazlı transaction'da `retryCount++`, `lastError` kaydedilir; `retryCount >= 5` ise zehirli kaydın kuyruğu tıkamasını önlemek için `OutboxStatus.FAILED` işaretlenir.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `OutboxPublisherServiceTest` (Unit): `PENDING` $\rightarrow$ `SENT`, `priority DESC` öncelik sıralaması, tekil kayıt hata izolasyonu (diğer kayıtların etkilenmemesi), bilinmeyen event tipinde fail-secure davranış, hata anında `retryCount` artışı, 5. hatada `FAILED` geçişi ve dağıtık kilit alınamadığında atlanma testleri.
   - `OutboxKafkaIntegrationTest` (`@EmbeddedKafka`): Outbox kaydının poller tarafından doğru Kafka konusuna doğru partition key ile iletildiğinin doğrulanması.
 
@@ -163,7 +163,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - `ticket-refund-requested` mesajını consumer-group bazlı Redis dedup (`kafka:processed:refund-consumer-group:{outboxEventId}`) + DB `status == REFUND_PENDING` çift korumasıyla tüketir ve `PaymentService.refund(paymentTransId)` çağrısını yapar.
     - **Hata Ayrımı:** `PaymentGatewayException` (5xx / ağ kesintisi) yakalanmadan fırlatılır (dedup anahtarı temizlenir ve 6.4 Kafka retry + `.DLT` mekanizması devreye girer). `PaymentRejectedException` (4xx iş reddi) ise retry edilmeden yakalanıp bilet `TicketStatus.REFUND_FAILED` yapılır ve koltuk `SOLD` kalır (fail-secure).
     - **Başarı & Event Choreography:** Kısa DB transaction'ında bilet `TicketStatus.REFUNDED` & `PayoutStatus.REFUNDED` yapılır, koltuk `releaseForRefund` ile `SOLD` $\rightarrow$ `AVAILABLE` durumuna çekilir (Partial Unique Index serbest kalır), aynı transaction'da bildirim için `OutboxEvent("TicketRefundedEvent")` yazılır ve bayat `hold:seat:{seatId}` temizlenir.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `OrderSagaOrchestratorTest` (Unit): Mutlu yol (Faz 1 KYC + %10/%90 komisyon $\rightarrow$ mutex serbest $\rightarrow$ Faz 2 `subMerchantKey`/`subMerchantPrice` iletimi $\rightarrow$ Faz 3a + `OutboxEvent`), KYC'siz organizatör reddi (`409`), ödeme reddi telafisi (`PENDING` $\rightarrow$ `CANCELLED`), Faz 2 sırasında kilit düşmesi/başkasına geçmesi ve Faz 3a DB hatasında otomatik `PaymentService.refund` kompanzasyonu.
   - `StalePendingTicketSchedulerTest`: 15 dakikayı aşan zombi `PENDING` biletlerin `CANCELLED` yapılması, yeni `PENDING` biletlerin korunması ve dağıtık kilit testi.
   - `AsyncRefundFlowTest`: `REFUND_PENDING` + Outbox yazımı, `RefundEventConsumer` başarıda `REFUNDED` + `SoldSeatState.releaseForRefund` (`SOLD -> AVAILABLE`) + `TicketRefundedEvent` Outbox yazımı, `PaymentGatewayException` durumunda fırlatma (retry), `PaymentRejectedException` durumunda doğrudan `REFUND_FAILED` bırakması.
@@ -227,7 +227,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - DTO: `QrValidationRequestDto` (`@NotBlank String qrCodeHash`, `@NotNull UUID eventId`), `QrValidationResponseDto`.
     - `@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#request.eventId)")`
     - **Etkinlik Durumu & Atomik Çift Giriş Koruması:** Etkinliğin `SUSPENDED` veya `CANCELLED` olmadığı doğrulanır (iptal/askıya alınmış etkinliğe giriş fail-secure `409 Conflict` / `EVENT_NOT_ACTIVE_FOR_ENTRY` ile reddedilir). Ardından koşullu DB güncellemesi (`WHERE qrCodeHash = :hash AND eventId = :eventId AND status = 'COMPLETED'`) ile aynı QR'ın iki turnikede eşzamanlı okutulması engellenir; kullanılmış bilette `409 Conflict` (`TICKET_ALREADY_USED`), geçersiz/iptal/yanlış etkinlik biletinde fail-secure `400`/`404` dönülür.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `QrCodeGeneratorServiceTest` & `PdfTicketGeneratorServiceTest`: PNG decode round-trip ve `%PDF-` magic header doğrulaması.
   - `TicketQrValidationTest`: İlk okutmada `COMPLETED` $\rightarrow$ `USED`, ikinci okutmada 409, `SUSPENDED`/`CANCELLED` etkinliğe ait bilette 409 reddi, başka etkinlik bileti reddi ve RBAC 403 testleri.
   - `TicketPdfControllerTest` (`@WebMvcTest`): `application/pdf` ham `byte[]` yanıtının JSON'a sarılmadığının doğrulaması.
@@ -268,7 +268,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `POST /api/v1/auth/forgot-password`: **User Enumeration Koruması** — kayıtlı olmayan e-postada bile aynı `200 OK` yanıtını döner, yalnızca kayıtlı kullanıcı için arka planda OTP üretir.
   - `POST /api/v1/auth/reset-password`: `email`, `otpCode`, `newPassword` doğrulanır $\rightarrow$ şifre güncellenir $\rightarrow$ `tokenBlacklistService.revokeAllUserTokens(email)`.
   - `RateLimitFilter` `TIER_3_CRITICAL` listesine bu 4 auth ucunun eklenmesi.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `OtpServiceTest`: SHA-256 hash saklama, tek kullanımlık doğrulama, TTL süresi aşımı ve 5 yanlış denemede iptal.
   - `AuthPasswordManagementTest` (Unit & MockMvc): `change-password` (yanlış şifre, yanlış OTP, başarılı + `revokeAllUserTokens`), `forgot-password` user enumeration koruması, `reset-password` ve Tier 3 Rate Limit doğrulaması.
 

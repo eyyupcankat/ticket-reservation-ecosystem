@@ -90,6 +90,14 @@ public enum MessageType {
     REFUND_GATEWAY_UNAVAILABLE("5004", "Refund service is temporarily unavailable. Please try again later.",
             HttpStatus.SERVICE_UNAVAILABLE),
     INVALID_PAYMENT_REQUEST("5005", "Invalid payment request: %s", HttpStatus.BAD_REQUEST),
+    SUB_MERCHANT_ALREADY_REGISTERED("5006", "Organizer already has a registered sub-merchant account.",
+            HttpStatus.CONFLICT),
+    SUB_MERCHANT_VERIFICATION_FAILED("5007", "Sub-merchant KYC verification failed: %s", HttpStatus.BAD_REQUEST),
+    ORGANIZER_KYC_REQUIRED("5008",
+            "Organizer must complete sub-merchant KYC onboarding before ticket sales.", HttpStatus.CONFLICT),
+    SUB_MERCHANT_GATEWAY_UNAVAILABLE("5009",
+            "Sub-merchant verification service is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
