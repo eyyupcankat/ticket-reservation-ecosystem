@@ -159,21 +159,31 @@ com.eyyupcankat.ticketreservation
 | :--- | :--- | :--- |
 | `id` | UUID | Primary Key |
 | `user_id` | UUID (FK) | -> users.id |
-| `seat_id` | UUID (FK) | -> seats.id (Unique) |
+| `seat_id` | UUID (FK) | -> seats.id (Partial Unique Index: aktif biletler için benzersiz) |
 | `event_id` | UUID (FK) | -> events.id |
 | `purchase_price` | DECIMAL | Satın alınan anki kesin fiyat |
+| `platform_commission` | NUMERIC(19,2) | %10 platform komisyonu (6.5 ödeme anında hesaplanır) |
+| `organizer_net_amount` | NUMERIC(19,2) | %90 organizatör net payı (`subMerchantPrice`) |
 | `qr_code_hash` | VARCHAR(255) | Kapı doğrulaması için benzersiz hash |
 | `payment_trans_id` | VARCHAR(255) | İyzico'dan dönen dekont/işlem id |
-| `status` | ENUM | PENDING, COMPLETED, REFUND_PENDING, REFUNDED, REFUND_FAILED |
+| `payment_item_trans_id` | VARCHAR(255) | İyzico escrow item işlem kimliği |
+| `payout_status` | ENUM | HELD, APPROVED, FROZEN, REFUNDED |
+| `escrow_approved_at` | TIMESTAMP | Escrow hakediş onay zamanı |
+| `used_at` | TIMESTAMP | Turnike giriş (QR doğrulama) zamanı |
+| `status` | ENUM | PENDING, COMPLETED, CANCELLED, USED, REFUND_PENDING, REFUNDED, REFUND_FAILED |
 
 **OUTBOX_EVENTS Tablosu (Transactional Outbox Pattern)**
 | Kolon | Veri Tipi | Açıklama / Kısıtlama |
 | :--- | :--- | :--- |
 | `id` | UUID | Primary Key |
-| `aggregate_type` | VARCHAR(50) | Örn: "TICKET", "PAYMENT" |
+| `aggregate_type` | VARCHAR(50) | Örn: "TICKET", "PAYMENT", "AUTH" |
 | `aggregate_id` | UUID | İlgili entity ID |
-| `event_type` | VARCHAR(100) | Örn: "TicketPurchasedEvent" |
+| `event_type` | VARCHAR(100) | Örn: "TicketPurchasedEvent", "AuthOtpRequestedEvent" |
 | `payload_json` | TEXT | Kafka mesaj içeriği (JSON) |
+| `priority` | INTEGER | Olay önceliği (Varsayılan: 0, OTP gibi kritik olaylar: 10) |
+| `retry_count` | INTEGER | Başarısız Kafka gönderim deneme sayacı |
+| `last_error` | TEXT | Son başarısız gönderim hata detayı |
+| `processed_at` | TIMESTAMP | Kafka'ya başarıyla iletildiği zaman |
 | `status` | ENUM | PENDING, SENT, FAILED |
 | `created_at` | TIMESTAMP | Olay oluşma zamanı |
 
@@ -187,6 +197,8 @@ com.eyyupcankat.ticketreservation
 - **Rate Limit Keys:** `bucket:ratelimit:{tier}:{ip_or_user}` (Token Bucket kota takibi).
 - **Token Blacklist Keys:** `blacklist:token:{jti}` (Tek cihaz logout Access/Refresh token iptali) ve `blacklist:user:{email}:revoked_before` (Tüm cihazlardan çıkış zaman damgası).
 - **Read Cache Keys:** `events::{eventId}` (5 dk sabit TTL, `maxIdleTime = 0`) ve `venues::{venueId}` (10 dk sabit TTL, `maxIdleTime = 0`) — Cache-Aside okuma önbelleği ve `setTransactionAware(true)` ile commit sonrası `@CacheEvict`.
+- **Kafka Consumer Idempotency Keys:** `kafka:processed:{consumerGroup}:{outboxEventId}` (TTL: 24 saat - consumer-group bazlı mükerrer tüketim koruması, geçici hata anında silinerek retry korunur).
+- **2FA OTP Keys:** `otp:{purpose}:{email}` (SHA-256 hash, TTL: 300 sn) ve `otp:attempts:{purpose}:{email}` (max 5 yanlış deneme koruması).
 
 ---
 
@@ -264,15 +276,15 @@ com.eyyupcankat.ticketreservation
 
 ### 🎯 AŞAMA 6: Dağıtık Sistemler (Ödeme, KYC, Outbox, Kafka, DLQ, Saga, Escrow, QR/PDF, GraphQL & 2FA)
 * [x] **6.1 İyzico Ödeme İstemcisi, DIP Mod Geçişi & Programatik Resilience4j:** `PaymentClient` (DIP) ile `IyzicoPaymentClient` (`live`) + `MockPaymentClient` (`dev`/`mock`), Spring Boot 4.1.0 uyumlu programatik `CircuitBreakerRegistry`/`RetryRegistry` ve WireMock ağ kesintisi/fallback testleri.
-* [ ] **6.2 Sıfır-İnsan Otomatik KYC, KVKK Tokenization & Partial Unique Index (Flyway V10):** `V10` ile `users` tablosuna KVKK tokenization alanları (`sub_merchant_key`, `identity_masked`, `iban_masked`, `is_payout_frozen`), `tickets` tablosuna escrow/turnike alanları ve `uk_tickets_active_seat` Partial Unique Index eklenmesi; `POST /api/v1/users/sub-merchant` ucu ve testleri.
-* [ ] **6.3 Transactional Outbox Pattern & Kafka Producer (Flyway V11):** `V11` ile `outbox_events` poller kolonlarının (`retry_count`, `last_error`, `processed_at`) eklenmesi; leader-only `OutboxPublisherService` ile `acks=all` + `enable.idempotence=true` ayarlı Kafka'ya aktarım testleri.
-* [ ] **6.4 Kafka Consumer, Retry & Dead Letter Queue (DLQ / DLT):** `DefaultErrorHandler` + `DeadLetterPublishingRecoverer` ile 3 retry, not-retryable serileştirme hatalarının doğrudan `.DLT` konusuna yönlendirilmesi ve idempotent consumer testleri.
-* [ ] **6.5 Saga Orchestrator (Kısa Kilitli 3 Fazlı Satın Alma & Asenkron İade):** Faz 1 ve Faz 3'te kısa Redisson mutex, Faz 2 dış İyzico çağrısının lock/transaction dışında yürütülmesi, ödeme başarılı + DB hatasında otomatik refund kompanzasyonu ve Kafka tabanlı asenkron iade (`REFUND_PENDING` $\rightarrow$ `REFUNDED`/`REFUND_FAILED`) testleri.
-* [ ] **6.6 Otomatik Escrow Hakediş Motoru (Automated Payout Scheduler):** Leader-only dağıtık kilitli `@Scheduled` `EscrowSettlementScheduler` ile `end_date + 48 saat` geçmiş ve açık fraud raporu olmayan biletlerin %10 komisyon düşülerek `approvePaymentTransaction` onayı ve `Pageable` batch testleri.
-* [ ] **6.7 İade Dalgası (Refund Surge) & Anomali Tespit Motoru:** Minimum hacim ($\ge 10$ bilet) ve %20+ iade oranında `isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden DDD uyumlu `SUSPENDED` + cache evict, yeni etkinlik açma kilidi (`403`) ve Outbox `RefundSurgeAlertEvent` alarm testleri.
-* [ ] **6.8 QR Kod, PDF Bilet Üretim Motoru & Turnike Giriş Kontrolü:** `QrCodeGeneratorService` (ZXing) ve `PdfTicketGeneratorService` (OpenPDF), `GlobalResponseHandler` `byte[]` istisnalı `GET /api/v1/tickets/{id}/pdf` ucu ve atomik çift giriş korumalı `POST /api/v1/tickets/validate-qr` (`TicketStatus.USED`) testleri.
+* [ ] **6.2 Sıfır-İnsan Otomatik KYC, KVKK Tokenization & Partial Unique Index (Flyway V10):** `V10` ile `users` tablosuna KVKK tokenization alanları (`sub_merchant_key`, `identity_masked`, `iban_masked`, `is_payout_frozen`), `tickets` tablosuna escrow/komisyon/turnike alanları (`platform_commission`, `organizer_net_amount`, `payment_item_trans_id`, `payout_status`, `escrow_approved_at`, `used_at`) ve `uk_tickets_active_seat` Partial Unique Index eklenmesi; `POST /api/v1/users/sub-merchant` ucu ve testleri.
+* [ ] **6.3 Transactional Outbox Pattern & Kafka Producer (Flyway V11):** `V11` ile `outbox_events` tablosuna `priority` (OTP Head-of-Line Blocking önleme) ve poller kolonlarının (`retry_count`, `last_error`, `processed_at`) eklenmesi; leader-only `OutboxPublisherService` ile öncelik sıralı (`priority DESC, created_at ASC`), kayıt bazlı kısa transaction izolasyonlu, tip-güvenli topic eşlemeli (`ticket-refunded`, `payment-compensation-failed` dahil) `acks=all` + `enable.idempotence=true` Kafka aktarım testleri.
+* [ ] **6.4 Kafka Consumer, Retry & Dead Letter Queue (DLQ / DLT):** `DefaultErrorHandler` + `DeadLetterPublishingRecoverer` ile 3 retry, not-retryable serileştirme hatalarının doğrudan `.DLT` konusuna yönlendirilmesi; `NotificationConsumerService` yalnızca bildirim konularını (`ticket-purchased`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`) dinler; consumer-group bazlı Redis dedup (`kafka:processed:{consumerGroup}:{outboxEventId}`) ve hata anında dedup temizliği testleri.
+* [ ] **6.5 Saga Orchestrator (Kısa Kilitli 3 Fazlı Satın Alma, Zombi `PENDING` Temizliği & Asenkron İade):** Faz 1'de KYC + %10/%90 komisyon hesabı ve kısa mutex, Faz 2'de lock/tx dışı İyzico (`subMerchantKey`/`subMerchantPrice`), Faz 3a'da kilit yeniden doğrulaması (kilit düşmüşse veya DB hatasında otomatik refund kompanzasyonu); `StalePendingTicketScheduler` ile zombi `PENDING` temizliği; `RefundEventConsumer` ile 5xx retry / 4xx `REFUND_FAILED` ayrımı, `SoldSeatState.releaseForRefund` (`SOLD -> AVAILABLE`) ve `TicketRefundedEvent` Event Choreography testleri.
+* [ ] **6.6 Otomatik Escrow Hakediş Motoru (Automated Payout Scheduler):** Leader-only dağıtık kilitli `@Scheduled` `EscrowSettlementScheduler` ile `end_date + 48 saat` geçmiş ve açık fraud raporu olmayan biletlerin 6.5'te kalıcılaştırılan %10 komisyon / %90 net hakediş tutarları doğrulanarak `approvePaymentTransaction` onayı ve `Pageable` batch testleri.
+* [ ] **6.7 İade Dalgası (Refund Surge) & Anomali Tespit Motoru:** Yalnızca aktif/henüz dondurulmamış etkinlikleri (`event.status = 'PUBLISHED'` ve `!organizer.isPayoutFrozen`) tarayarak sonsuz alarm spam'ini önleyen leader-only scheduler; minimum hacim ($\ge 10$ bilet) ve %20+ iade oranında `isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden DDD uyumlu `SUSPENDED` + cache evict, yeni etkinlik açma kilidi (`403`) ve Outbox `RefundSurgeAlertEvent` alarm testleri.
+* [ ] **6.8 QR Kod, PDF Bilet Üretim Motoru & Turnike Giriş Kontrolü:** `QrCodeGeneratorService` (ZXing) ve `PdfTicketGeneratorService` (OpenPDF), `GlobalResponseHandler` `byte[]` istisnalı `GET /api/v1/tickets/{id}/pdf` ucu ve `SUSPENDED`/`CANCELLED` etkinlikleri reddeden atomik çift giriş korumalı `POST /api/v1/tickets/validate-qr` (`TicketStatus.USED`) testleri.
 * [ ] **6.9 GraphQL Katmanı (ve Query Testleri):** Salon krokisi için Spring for GraphQL şeması (`schema.graphqls`), DIP uyumlu `VenueSeatMapGraphQLResolver` ve fail-secure `GraphQlExceptionResolver` testleri.
-* [ ] **6.10 Asenkron E-posta Bildirimleri ve 2FA Korumalı Şifre Yönetimi:** Kafka + `EmailSenderService` (DIP) ile e-posta gönderimi; Redis SHA-256 hash'li OTP + max 5 deneme koruması, `PATCH /api/v1/auth/change-password`, user-enumeration korumalı `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`, `TokenBlacklistService.revokeAllUserTokens` entegrasyonu ve Tier 3 Rate Limit testleri.
+* [ ] **6.10 Asenkron E-posta Bildirimleri ve 2FA Korumalı Şifre Yönetimi:** Kafka + `EmailSenderService` (DIP) ile `TicketPurchasedEvent`, `TicketRefundedEvent`, `AuthOtpRequestedEvent` (Outbox `priority = 10` ile Head-of-Line Blocking korumalı) ve `RefundSurgeAlertEvent` e-postaları; Redis SHA-256 hash'li OTP + max 5 deneme koruması, `PATCH /api/v1/auth/change-password`, user-enumeration korumalı `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/reset-password`, `TokenBlacklistService.revokeAllUserTokens` entegrasyonu ve Tier 3 Rate Limit testleri.
 
 ### 🎯 AŞAMA 7: Testler, Yük Testi ve Gözlemlenebilirlik (Testing & Observability)
 * [ ] **7.1 Uçtan Uca Entegrasyon Testleri (Testcontainers):** Gerçek Docker konteynerleri (PostgreSQL, Redis, Kafka) üzerinde 10.000 eşzamanlı istek kilit ve sipariş testlerinin yazılması.

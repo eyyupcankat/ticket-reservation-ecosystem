@@ -9,19 +9,21 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
    - **Spring Boot 4.1.0 Uyumlu Resilience4j:** Starter auto-config uyumsuzluklarını ve AOP self-invocation tuzaklarını önlemek için core `resilience4j-circuitbreaker` ve `resilience4j-retry` kütüphaneleri `ResilienceConfig` (`CircuitBreakerRegistry`, `RetryRegistry`) üzerinden programatik olarak bağlanır; 4xx iş hataları retry edilmez, 5xx/ağ kesintisinde fail-secure `503 Service Unavailable` (`PAYMENT_GATEWAY_UNAVAILABLE`) fırlatılır.
 2. **Sıfır-İnsan Otomatik KYC, KVKK Tokenization & Partial Unique Index (6.2):** Flyway **V10** göçüyle (`V10__add_sub_merchant_escrow_and_partial_ticket_index.sql` — *Aşama 5 V9 ile kapandığı için Aşama 6 V10'dan devam eder*):
    - **KVKK Tokenization:** TCKN, VKN ve IBAN değerleri **asla düz metin olarak veritabanında saklanmaz**. Yalnızca İyzico Sub-Merchant API'sine iletilir; yerel `users` tablosunda sadece `sub_merchant_key`, `sub_merchant_type`, maskeli kimlik/IBAN özeti (`identity_masked`, `iban_masked`) ve `is_payout_frozen` tutulur.
+   - **Pazaryeri Komisyon & Escrow Kolonları:** `tickets` tablosuna `payment_item_trans_id`, `payout_status`, `platform_commission`, `organizer_net_amount`, `escrow_approved_at` ve `used_at` kolonları eklenir; böylece 6.5 ödeme anında hesaplanan %10 komisyon / %90 organizatör payı kalıcı olarak saklanır ve Aşama 7.4 analitik sorgularında doğrudan kullanılır.
    - **PostgreSQL Partial Unique Index:** `tickets(seat_id)` üzerindeki global `UNIQUE` kısıtı kaldırılıp yalnızca aktif biletleri kapsayan (`WHERE status IN ('PENDING', 'COMPLETED', 'USED', 'REFUND_PENDING') AND is_deleted = false`) kısmi benzersiz indekse çevrilir; böylece iptal (`CANCELLED`) veya iade (`REFUNDED`) edilmiş koltuklar yeniden satılabilir.
-3. **Transactional Outbox Pattern & Kafka Producer (6.3):** DB commit edilip Kafka'nın erişilemez olduğu durumlarda mesaj kaybını sıfırlamak için Flyway **V11** (`V11__enhance_outbox_events_for_poller.sql`) ile `outbox_events` tablosuna `retry_count`, `last_error`, `processed_at` eklenir. Leader-only `OutboxPublisherService` (`DistributedLockService`) `Pageable` batch ile `PENDING` olayları okuyup `acks=all` + `enable.idempotence=true` ayarlı Kafka'ya `aggregateId` partition key'iyle iletir.
-4. **Kafka Consumer, Retry & Dead Letter Queue (6.4):** `DefaultErrorHandler` + `DeadLetterPublishingRecoverer` ile geçici hatalar 3 kez yeniden denenir; serileştirme/şema hataları (`JsonProcessingException`, `IllegalArgumentException`) doğrudan `.DLT` konusuna atılır. `NotificationConsumerService` Redis tabanlı idempotent tüketim sağlar, `DeadLetterConsumerService` ise kalıcı hataları yakalar.
-5. **Saga Orchestrator — Kısa Kilitli 3 Fazlı Satın Alma & Asenkron İade (6.5):** Dış HTTP çağrısı boyunca ne PostgreSQL transaction'ı ne de Redisson mutex'i açık tutulur:
-   - *Faz 1 (Kısa Mutex + Kısa Tx, ~20 ms):* `lock:seat:{seatId}` alınır, Hold-Before-Purchase, Lazy Expiration, IDOR ve `@Version` doğrulanır, `TicketStatus.PENDING` açılır, mutex bırakılır.
-   - *Faz 2 (Lock & Tx Dışı):* `PaymentService.charge(...)` ile İyzico çağrısı yapılır (koltuk `LOCKED` + `Ticket` `PENDING` + Partial Unique Index korumalı olduğundan başka istek araya giremez).
-   - *Faz 3 (Kısa Mutex + Kısa Tx, ~20 ms):* Başarıda `COMPLETED`, `LOCKED -> SOLD`, atomik `OutboxEvent("TicketPurchasedEvent")` ve post-commit `hold:seat` silme; ödeme hatasında `CANCELLED` telafisi; ödeme başarılı + DB finalize hatasında otomatik `PaymentService.refund` kompanzasyonu.
-   - *Asenkron İade:* `POST /api/v1/tickets/{id}/refund` bileti `REFUND_PENDING` yapıp `OutboxEvent("TicketRefundRequestedEvent")` yazar; Kafka consumer (6.4 altyapısı) İyzico iadesini çalıştırıp sonucu `REFUNDED` (`SOLD -> AVAILABLE`) veya `REFUND_FAILED` olarak günceller.
-6. **Otomatik Escrow Hakediş Motoru (6.6):** `EscrowSettlementScheduler` (leader-only `DistributedLockService` + `Pageable` batch) ile `end_date + 48 saat` itiraz penceresi dolmuş, açık fraud raporu olmayan ve `!isSuspended && !isPayoutFrozen` organizatörlerin `PayoutStatus.HELD` biletleri %10 platform komisyonu (`RoundingMode.HALF_UP`) hesaplanarak `approvePaymentTransaction` ile onaylanır.
-7. **İade Dalgası (Refund Surge) & Anomali Tespit Motoru (6.7):** `RefundAnomalyDetectorScheduler` (leader-only kilit) minimum hacim ($\ge 10$ bilet) ve %20+ iade oranını yakaladığında `user.isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden DDD uyumlu `SUSPENDED` + cache evict, yeni etkinlik açma kilidi (`403 Forbidden`) ve Outbox üzerinden `RefundSurgeAlertEvent` admin alarmını tetikler.
-8. **QR Kod, PDF Bilet Üretim Motoru & Turnike Giriş Kontrolü (6.8):** ZXing + OpenPDF ile bilet PDF üretimi (`GET /api/v1/tickets/{id}/pdf`, `GlobalResponseHandler` `byte[]` istisnası) ve `POST /api/v1/tickets/validate-qr` ile atomik `COMPLETED -> USED` turnike çift giriş engellemesi.
+3. **Transactional Outbox Pattern & Kafka Producer (6.3):** DB commit edilip Kafka'nın erişilemez olduğu durumlarda mesaj kaybını sıfırlamak için Flyway **V11** (`V11__enhance_outbox_events_for_poller.sql`) ile `outbox_events` tablosuna `priority`, `retry_count`, `last_error`, `processed_at` eklenir (`priority` sayesinde OTP gibi düşük gecikmeli olaylar yoğun bilet trafiğinde Head-of-Line Blocking'e takılmaz). Leader-only `OutboxPublisherService` (`DistributedLockService`) `Pageable` batch ile `PENDING` olayları (`priority DESC, created_at ASC`) okuyup tip-güvenli `event_type -> topic` eşlemesiyle `acks=all` + `enable.idempotence=true` ayarlı Kafka'ya `aggregateId` partition key'iyle iletir ve her kaydı ayrı kısa transaction'da (`TransactionTemplate`/`REQUIRES_NEW`) `SENT` işaretler.
+4. **Kafka Consumer, Retry & Dead Letter Queue (6.4):** `DefaultErrorHandler` + `DeadLetterPublishingRecoverer` ile geçici hatalar 3 kez yeniden denenir; serileştirme/şema hataları (`JsonProcessingException`, `IllegalArgumentException`) doğrudan `.DLT` konusuna atılır. `NotificationConsumerService` yalnızca bildirim konularını (`ticket-purchased`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`) dinler ve consumer-group bazlı Redis dedup anahtarı (`kafka:processed:{consumerGroup}:{outboxEventId}`) kullanır (hata durumunda anahtar temizlenerek retry akışı korunur). `DeadLetterConsumerService` ise kalıcı hataları yakalar.
+5. **Saga Orchestrator — Kısa Kilitli 3 Fazlı Satın Alma, Zombi `PENDING` Temizliği & Asenkron İade (6.5):** Dış HTTP çağrısı boyunca ne PostgreSQL transaction'ı ne de Redisson mutex'i açık tutulur:
+   - *Faz 1 (Kısa Mutex + Kısa Tx, ~20 ms):* `lock:seat:{seatId}` alınır, Hold-Before-Purchase, Lazy Expiration, IDOR, organizatör KYC (`subMerchantKey != null`), `@Version` doğrulanır; %10 `platform_commission` / %90 `organizer_net_amount` hesaplanıp `TicketStatus.PENDING` açılır, mutex bırakılır.
+   - *Faz 2 (Lock & Tx Dışı):* `PaymentService.charge(...)` ile İyzico çağrısı yapılır (`subMerchantKey` ve `subMerchantPrice = organizerNetAmount` bu aşamada iletilir; koltuk `LOCKED` + `Ticket` `PENDING` + Partial Unique Index korumalı olduğundan başka istek araya giremez).
+   - *Faz 3 (Kısa Mutex + Kısa Tx, ~20 ms):* Koltuğun hâlâ aynı kullanıcıya `LOCKED` olduğu doğrulanır; geçerliyse `COMPLETED`, `LOCKED -> SOLD`, atomik `OutboxEvent("TicketPurchasedEvent")` ve post-commit `hold:seat` silme yapılır. Ödeme hatasında `CANCELLED` telafisi; ödeme başarılı ancak kilit düşmüş/başkasına geçmişse veya DB finalize çökmüşse otomatik `PaymentService.refund` kompanzasyonu çalışır.
+   - *Stale `PENDING` Temizleyici:* Faz 2 sırasında pod çökmesi sonucu sahipsiz kalan `PENDING` biletlerin (`created_at < NOW() - 15 dk`) Partial Unique Index'i sonsuza kadar bloke etmesini önlemek için leader-only temizleyici job bunları `CANCELLED` yapar.
+   - *Asenkron İade & Event Choreography:* `POST /api/v1/tickets/{id}/refund` bileti `REFUND_PENDING` yapıp `OutboxEvent("TicketRefundRequestedEvent")` yazar; yalnızca `RefundEventConsumer` (6.4 altyapısı, ayrı consumer grubu) bu konuyu tüketir. `PaymentGatewayException` (5xx) retry/DLT'ye bırakılır, `PaymentRejectedException` (4xx) doğrudan `REFUND_FAILED` olur; başarıda `SoldSeatState.releaseForRefund` ile `SOLD -> AVAILABLE` yapılır ve bildirim için `OutboxEvent("TicketRefundedEvent")` üretilir.
+6. **Otomatik Escrow Hakediş Motoru (6.6):** `EscrowSettlementScheduler` (leader-only `DistributedLockService` + `Pageable` batch) ile `end_date + 48 saat` itiraz penceresi dolmuş, açık fraud raporu olmayan ve `!isSuspended && !isPayoutFrozen` organizatörlerin `PayoutStatus.HELD` biletleri, 6.5'te hesaplanan %10 komisyon / %90 net hakediş tutarları doğrulanarak `approvePaymentTransaction` ile onaylanır.
+7. **İade Dalgası (Refund Surge) & Anomali Tespit Motoru (6.7):** `RefundAnomalyDetectorScheduler` (leader-only kilit) sonsuz admin alarm spam'ini önlemek için yalnızca henüz dondurulmamış aktif (`event.status = 'PUBLISHED'` ve `!organizer.isPayoutFrozen`) etkinlikleri tarar; minimum hacim ($\ge 10$ bilet) ve %20+ iade oranını yakaladığında `user.isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden DDD uyumlu `SUSPENDED` + cache evict, yeni etkinlik açma kilidi (`403 Forbidden`) ve Outbox üzerinden `RefundSurgeAlertEvent` admin alarmını tetikler.
+8. **QR Kod, PDF Bilet Üretim Motoru & Turnike Giriş Kontrolü (6.8):** ZXing + OpenPDF ile bilet PDF üretimi (`GET /api/v1/tickets/{id}/pdf`, `GlobalResponseHandler` `byte[]` istisnası) ve `POST /api/v1/tickets/validate-qr` ile etkinliğin `SUSPENDED`/`CANCELLED` olmadığını da doğrulayan atomik `COMPLETED -> USED` turnike çift giriş engellemesi.
 9. **GraphQL Katmanı (6.9):** MongoDB 50.000 koltuklu salon krokilerinde over-fetching'i önleyen `schema.graphqls`, DIP uyumlu `VenueSeatMapGraphQLResolver`, `dev`-only GraphiQL ve fail-secure `GraphQlExceptionResolver`.
-10. **Asenkron E-posta Bildirimleri ve 2FA Korumalı Şifre Yönetimi (6.10):** Kafka + `EmailSenderService` (DIP), Redis SHA-256 hash'li 6 haneli `SecureRandom` OTP (5 dk TTL, max 5 deneme), user-enumeration korumalı `forgot-password`, `change-password` / `reset-password`, Stage 5.6 `TokenBlacklistService.revokeAllUserTokens(email)` entegrasyonu ve Tier 3 Rate Limiting.
+10. **Asenkron E-posta Bildirimleri ve 2FA Korumalı Şifre Yönetimi (6.10):** Kafka + `EmailSenderService` (DIP), yüksek öncelikli Outbox (`priority = 10`) ile Head-of-Line Blocking'den korunan Redis SHA-256 hash'li 6 haneli `SecureRandom` OTP (5 dk TTL, max 5 deneme), user-enumeration korumalı `forgot-password`, `change-password` / `reset-password`, Stage 5.6 `TokenBlacklistService.revokeAllUserTokens(email)` entegrasyonu ve Tier 3 Rate Limiting.
 11. **Katı TDD ve Definition of Done:** WireMock, `@EmbeddedKafka`, `@GraphQlTest`, `@WebMvcTest`, `@DataJpaTest` ve JUnit 5 + Mockito testleri eksiksiz yazılacak; `./mvnw clean test` sıfır hata ile geçmeden hiçbir alt görev tamamlandı sayılmayacaktır.
 
 ---
@@ -62,16 +64,19 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - `tickets` tablosuna:
       - `payment_item_trans_id VARCHAR(255)` (İyzico escrow item işlem kimliği)
       - `payout_status VARCHAR(30) NOT NULL DEFAULT 'HELD'` (`HELD`, `APPROVED`, `FROZEN`, `REFUNDED`)
+      - `platform_commission NUMERIC(19, 2)` (%10 platform komisyonu — 6.5 ödeme anında hesaplanıp kalıcı tutulur; 6.6 ve 7.4 analitik için kullanılır)
+      - `organizer_net_amount NUMERIC(19, 2)` (%90 organizatör net payı — 6.5'te İyzico `subMerchantPrice` olarak iletilir)
       - `escrow_approved_at TIMESTAMP WITH TIME ZONE`
       - `used_at TIMESTAMP WITH TIME ZONE`
-      - **Partial Unique Index Dönüşümü:** `tickets(seat_id)` üzerindeki eski global `UNIQUE` kısıtı düşürülür (`ALTER TABLE tickets DROP CONSTRAINT ...`) ve yerine yalnızca aktif biletleri kapsayan kısmi benzersiz indeks oluşturulur:
+      - **Partial Unique Index Dönüşümü:** `tickets(seat_id)` üzerindeki eski global `UNIQUE` kısıtı düşürülür (`ALTER TABLE tickets DROP CONSTRAINT IF EXISTS ...`) ve yerine yalnızca aktif biletleri kapsayan kısmi benzersiz indeks oluşturulur:
         ```sql
         CREATE UNIQUE INDEX uk_tickets_active_seat
         ON tickets (seat_id)
         WHERE status IN ('PENDING', 'COMPLETED', 'USED', 'REFUND_PENDING') AND is_deleted = false;
         ```
     - `idx_tickets_payout_status_event` ve `idx_users_payout_frozen` indekslerinin oluşturulması.
-  - `User.java` ve `Ticket.java` varlıklarının güncellenmesi (`Ticket.seatId` üzerinden `@Column(unique = true)` kaldırılır, DDL Partial Unique Index'e bırakılır; `PayoutStatus` ve `SubMerchantType` enum'ları eklenir).
+  - `User.java` ve `Ticket.java` varlıklarının güncellenmesi (`Ticket.seatId` üzerinden `@Column(unique = true)` kaldırılır, DDL Partial Unique Index'e bırakılır; `PayoutStatus` ve `SubMerchantType` enum'ları ile `platformCommission`, `organizerNetAmount`, `usedAt`, `escrowApprovedAt` alanları eklenir).
+  - **KYC'siz Organizatör Kuralı (6.5 & `DataInitializer` Uyumu):** Organizatörün `subMerchantKey`'i olmadan (`subMerchantKey == null`) bilet satışı fail-secure `BaseException(MessageType.ORGANIZER_KYC_REQUIRED, HttpStatus.CONFLICT)` ile reddedilir (`DataInitializer` `dev` organizatörlerine de test amaçlı mock `subMerchantKey` atanır).
 - [ ] 2. **Sub-Merchant Client (Live/Mock), Servis & Maskeleme:**
   - `payment.client.SubMerchantClient` interface'i (DIP), `IyzicoSubMerchantClient` (`iyzico.mode=live`, Resilience4j korumalı) ve `MockSubMerchantClient` (`iyzico.mode=mock`).
   - `payment.dto.SubMerchantOnboardingRequestDto`:
@@ -94,20 +99,22 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 - [ ] 1. **Bağımlılık & Flyway V11 Şema Güncellemesi:**
   - `pom.xml` içine `org.springframework.kafka:spring-kafka` ve test kapsamında `org.springframework.kafka:spring-kafka-test` eklenmesi.
   - `V11__enhance_outbox_events_for_poller.sql`:
-    - `outbox_events` tablosuna `retry_count INTEGER NOT NULL DEFAULT 0`, `last_error TEXT`, `processed_at TIMESTAMP WITH TIME ZONE` kolonlarının eklenmesi.
-    - `idx_outbox_status_created_at` (`(status, created_at)`) composite indeksinin oluşturulması.
-  - `OutboxEvent.java` ve `OutboxEventRepository` (`findByStatusOrderByCreatedAtAsc(OutboxStatus status, Pageable pageable)`) güncellemeleri.
+    - `outbox_events` tablosuna `priority INTEGER NOT NULL DEFAULT 0` (OTP gibi düşük gecikmeli olayların yoğun bilet satış trafiğinde Head-of-Line Blocking'e takılmaması için), `retry_count INTEGER NOT NULL DEFAULT 0`, `last_error TEXT`, `processed_at TIMESTAMP WITH TIME ZONE` kolonlarının eklenmesi.
+    - `idx_outbox_status_priority_created_at` (`(status, priority DESC, created_at ASC)`) composite indeksinin oluşturulması.
+  - `OutboxEvent.java` ve `OutboxEventRepository` (`findByStatusOrderByPriorityDescCreatedAtAsc(OutboxStatus status, Pageable pageable)`) güncellemeleri.
 - [ ] 2. **Kafka Producer & Topic Konfigürasyonu (`KafkaConfig` & `KafkaEventProducerService`):**
   - `application.yaml`: `spring.kafka.bootstrap-servers` (`${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}`), producer `acks=all`, `enable.idempotence=true`, `retries=3`.
-  - `common.config.KafkaConfig`: `NewTopic` bean'leri (`ticket-purchased`, `ticket-refund-requested`, `auth-otp-requested`, `refund-surge-alert` ve bunların `.DLT` karşılıkları).
+  - `common.config.KafkaConfig`: `NewTopic` bean'leri (`ticket-purchased`, `ticket-refund-requested`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`, `payment-compensation-failed` ve bunların `.DLT` karşılıkları).
+  - **Tip-Güvenli Event $\rightarrow$ Topic Eşlemesi (`OutboxEventType` / sabit harita):** Her `event_type` için hedef Kafka topic'i tip-güvenli olarak çözümlenir; bilinmeyen event tipi sessizce atlanmaz, fail-secure istisna fırlatılır.
   - `notification.kafka.KafkaEventProducerService`: `KafkaTemplate<String, String>` ile mesajı `aggregateId.toString()` partition key'iyle gönderir (aynı varlığa ait olayların sırasını garanti eder) ve broker onayını zaman aşımıyla senkron bekler.
 - [ ] 3. **Outbox Poller (`OutboxPublisherService`):**
   - `@Scheduled(fixedDelay = 3000)` + `DistributedLockService.tryLock("lock:scheduler:outbox-publisher", 0, 30_000)` leader-only dağıtık kilidi.
-  - `Pageable` (`PageRequest.of(0, 100)`) ile `OutboxStatus.PENDING` kayıtlar çekilir; başarılı gönderimde `status = SENT`, `processedAt = Instant.now()` güncellenir.
-  - Hata durumunda `retryCount++`, `lastError` kaydedilir; `retryCount >= 5` ise zehirli kaydın kuyruğu tıkamasını önlemek için `OutboxStatus.FAILED` işaretlenir.
+  - `Pageable` (`PageRequest.of(0, 100)`) ile `OutboxStatus.PENDING` kayıtlar öncelik sırasıyla (`priority DESC, createdAt ASC`) çekilir.
+  - **Kayıt Bazlı Kısa Transaction İzolasyonu:** 100'lük batch tek `@Transactional` içinde dönmez; her kayıt Kafka'ya iletildikten sonra kendi bağımsız kısa transaction'ında (`TransactionTemplate` / `REQUIRES_NEW`) `status = SENT`, `processedAt = Instant.now()` güncellenir (50. kayıtta hata çıkması ilk 49'unu geri almaz / mükerrer gönderime yol açmaz).
+  - Hata durumunda yine kayıt bazlı transaction'da `retryCount++`, `lastError` kaydedilir; `retryCount >= 5` ise zehirli kaydın kuyruğu tıkamasını önlemek için `OutboxStatus.FAILED` işaretlenir.
 - [ ] 4. **TDD Test Paketi:**
-  - `OutboxPublisherServiceTest` (Unit): `PENDING` $\rightarrow$ `SENT`, hata anında `retryCount` artışı, 5. hatada `FAILED` geçişi ve dağıtık kilit alınamadığında atlanma testleri.
-  - `OutboxKafkaIntegrationTest` (`@EmbeddedKafka`): Outbox kaydının poller tarafından Kafka konusuna doğru partition key ile iletildiğinin doğrulanması.
+  - `OutboxPublisherServiceTest` (Unit): `PENDING` $\rightarrow$ `SENT`, `priority DESC` öncelik sıralaması, tekil kayıt hata izolasyonu (diğer kayıtların etkilenmemesi), bilinmeyen event tipinde fail-secure davranış, hata anında `retryCount` artışı, 5. hatada `FAILED` geçişi ve dağıtık kilit alınamadığında atlanma testleri.
+  - `OutboxKafkaIntegrationTest` (`@EmbeddedKafka`): Outbox kaydının poller tarafından doğru Kafka konusuna doğru partition key ile iletildiğinin doğrulanması.
 
 ---
 
@@ -118,41 +125,48 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - `addNotRetryableExceptions(JsonProcessingException.class, IllegalArgumentException.class)`: Bozuk JSON / geçersiz şema mesajları retry beklemeden anında `<topic>.DLT` konusuna yönlendirilir.
     - 3 deneme sonunda kurtarılamayan mesajlar otomatik olarak `<original-topic>.DLT` (örn. `ticket-purchased.DLT`) konusuna orijinal hata header'larıyla taşınır.
 - [ ] 2. **Idempotent Consumer & DLT Consumer (`NotificationConsumerService`, `DeadLetterConsumerService`):**
-  - `NotificationConsumerService`: `ticket-purchased`, `ticket-refund-requested`, `auth-otp-requested`, `refund-surge-alert` konularını dinler; at-least-once teslimat kaynaklı mükerrer işlemeyi önlemek için Redis dedup anahtarı (`kafka:processed:{outboxEventId}`, TTL: 24 saat) kullanır.
+  - `NotificationConsumerService` (`groupId = "notification-consumer-group"`): Yalnızca bildirim konularını (`ticket-purchased`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`) dinler — `ticket-refund-requested` konusunu **dinlemez** (iade iş mantığı yalnızca 6.5 `RefundEventConsumer`'a aittir; sorumluluk ayrımı + Event Choreography).
+  - **Consumer-Group Bazlı Güvenli Idempotency:** At-least-once teslimat kaynaklı mükerrer işlemeyi önlemek için Redis dedup anahtarı consumer grubunu içerir: `kafka:processed:{consumerGroup}:{outboxEventId}` (TTL: 24 saat). İş mantığı geçici hata fırlatırsa dedup anahtarı `catch` bloğunda silinir (veya yalnızca iş başarıyla bittikten sonra set edilir) ki Kafka retry mekanizması mesajı "işlendi" sanıp yutmasın.
   - `DeadLetterConsumerService`: `*.DLT` konularını dinleyip `topic`, `partition`, `offset`, `exception-message` bilgilerini yapısal hata loguna düşürür (kendisi asla sonsuz retry döngüsüne girmez).
 - [ ] 3. **TDD Test Paketi:**
   - `KafkaDlqIntegrationTest` (`@EmbeddedKafka`):
-    - Sürekli hata fırlatan mesajın 3 deneme sonunda `ticket-purchased.DLT` konusuna düştüğü ve `DeadLetterConsumerService` tarafından yakalandığı.
+    - Sürekli hata fırlatan mesajın 3 deneme sonunda `ticket-purchased.DLT` konusuna düştüğü ve `DeadLetterConsumerService` tarafından yakalandığı (geçici hatada dedup anahtarının retry'ı engellemediği).
     - `JsonProcessingException` (not-retryable) durumunda beklemeden doğrudan `.DLT` konusuna yönlendirildiği.
-    - Aynı `outboxEventId` ile iki kez gelen mesajın yalnızca 1 kez işlendiği (Consumer Idempotency) doğrulaması.
+    - Aynı `outboxEventId` ile iki kez gelen mesajın aynı consumer grubunda yalnızca 1 kez işlendiği, farklı consumer gruplarının birbirini bloklamadığı doğrulaması.
 
 ---
 
-### Görev 6.5: Saga Orchestrator (Kısa Kilitli 3 Fazlı Satın Alma & Asenkron İade Telafisi)
+### Görev 6.5: Saga Orchestrator (Kısa Kilitli 3 Fazlı Satın Alma, Zombi `PENDING` Temizliği & Asenkron İade Telafisi)
 - [ ] 1. **Satın Alma Saga Orkestrasyonu (`OrderSagaOrchestrator`):**
   - **Kritik Mimari Kural (Zero Lock/Tx Starvation):** Dış İyzico HTTP çağrısı boyunca **ne PostgreSQL `@Transactional` ne de Redisson `lock:seat:{seatId}` mutex'i açık tutulur**.
-  - **Faz 1 — Rezervasyon & `PENDING` Bilet (Kısa Mutex + Kısa Tx, ~20 ms):**
+  - **Faz 1 — Rezervasyon, KYC, Komisyon & `PENDING` Bilet (Kısa Mutex + Kısa Tx, ~20 ms):**
     - `DistributedLockService` ile `lock:seat:{seatId}` alınır.
-    - `TicketPurchaseTransactionDelegate` içinde Stage 5.3 kuralları (Strict Hold-Before-Purchase, Lazy Expiration, IDOR kimlik el sıkışması, `PricingStrategy` dinamik fiyat, `@Version`) doğrulanır ve `TicketStatus.PENDING` kaydı veritabanına yazılır (koltuk `LOCKED` kalır; Partial Unique Index aynı koltuğa ikinci `PENDING` bilet açılmasını DB seviyesinde de kilitler).
+    - `TicketPurchaseTransactionDelegate` içinde Stage 5.3 kuralları (Strict Hold-Before-Purchase, Lazy Expiration, IDOR kimlik el sıkışması, `PricingStrategy` dinamik fiyat, `@Version`) ve organizatör KYC (`organizer.subMerchantKey != null`, eksikse fail-secure `409 Conflict` / `ORGANIZER_KYC_REQUIRED`) doğrulanır.
+    - `BigDecimal` kuruş hassasiyeti (`RoundingMode.HALF_UP`) ile %10 `platformCommission` ve %90 `organizerNetAmount` hesaplanıp `TicketStatus.PENDING` kaydı veritabanına yazılır (koltuk `LOCKED` kalır; Partial Unique Index aynı koltuğa ikinci `PENDING` bilet açılmasını DB seviyesinde de kilitler).
     - Transaction commit edilir ve Redisson mutex **hemen bırakılır**.
   - **Faz 2 — Dış Ödeme Çağrısı (Lock & Transaction Dışı):**
-    - `PaymentService.charge(...)` çağrılır; başarılı olursa `paymentTransId` ve `paymentItemTransId` alınır.
-  - **Faz 3a — Finalizasyon (Kısa Mutex + Kısa Tx, ~20 ms):**
-    - `lock:seat:{seatId}` yeniden alınır; kısa DB transaction'ında bilet `COMPLETED` (`paymentTransId`, `paymentItemTransId`, `PayoutStatus.HELD`) yapılır, koltuk State Pattern ile `LOCKED` $\rightarrow$ `SOLD` geçirilir (`lockedBy = null`, `lockExpiresAt = null`), aynı transaction içinde `OutboxEvent("TicketPurchasedEvent")` yazılır.
+    - `PaymentService.charge(...)` çağrılır (`subMerchantKey` ve `subMerchantPrice = organizerNetAmount` bu aşamada İyzico'ya iletilir); başarılı olursa `paymentTransId` ve `paymentItemTransId` alınır.
+  - **Faz 3a — Finalizasyon & Kilit Yeniden Doğrulama (Kısa Mutex + Kısa Tx, ~20 ms):**
+    - `lock:seat:{seatId}` yeniden alınır; kısa DB transaction'ında **koltuğun hâlâ aynı kullanıcıya `LOCKED` olduğu ve kilit süresinin dolmadığı doğrulanır** (Faz 2 sırasında expiration scheduler koltuğu serbest bıraktıysa veya başka kullanıcıya geçtiyse finalize edilmez, doğrudan Faz 3b otomatik `refund` kompanzasyonuna düşülür).
+    - Doğrulama geçerse bilet `COMPLETED` (`paymentTransId`, `paymentItemTransId`, `PayoutStatus.HELD`) yapılır, koltuk State Pattern ile `LOCKED` $\rightarrow$ `SOLD` geçirilir (`lockedBy = null`, `lockExpiresAt = null`), aynı transaction içinde `OutboxEvent("TicketPurchasedEvent")` yazılır.
     - Commit sonrası `hold:seat:{seatId}` silinir ve mutex bırakılır.
   - **Faz 3b — Telafi / Rollback (Compensation):**
     - *Ödeme Başarısız:* Kısa mutex + Tx ile `PENDING` bilet `CANCELLED` yapılır (Partial Unique Index serbest kalır, koltuk kilit süresi geçmediyse kullanıcı yeniden deneyebilir).
-    - *Ödeme Başarılı Ancak Faz 3a DB Finalize Çöktü:* Hayalet çekimi önlemek için `catch` bloğu **otomatik `PaymentService.refund(paymentTransId)`** kompanzasyonunu tetikler ve bileti `CANCELLED` işaretler; iade telafisi de başarısız olursa kritik alarm + `OutboxEvent("PaymentCompensationFailedEvent")` kaydı bırakılır.
-- [ ] 2. **Gerçek Asenkron Bilet İade Akışı (`POST /api/v1/tickets/{id}/refund` + Kafka Consumer):**
+    - *Ödeme Başarılı Ancak Faz 3a Kilit Düşmüş/Başkasına Geçmiş veya DB Finalize Çökmüş:* Hayalet çekimi önlemek için `catch`/telafi bloğu **otomatik `PaymentService.refund(paymentTransId)`** kompanzasyonunu tetikler ve bileti `CANCELLED` işaretler; iade telafisi de başarısız olursa kritik alarm + `OutboxEvent("PaymentCompensationFailedEvent")` (`payment-compensation-failed` topiği) kaydı bırakılır.
+- [ ] 2. **Zombi `PENDING` Bilet Temizleyici (`StalePendingTicketScheduler`):**
+  - Faz 2 sırasında uygulama çökmesi (OOMKill / restart) sonucu sahipsiz kalan `PENDING` biletlerin `uk_tickets_active_seat` Partial Unique Index'ini sonsuza kadar bloke etmesini önlemek için leader-only dağıtık kilit (`lock:scheduler:stale-pending-tickets`) + `Pageable` batch ile `created_at < NOW() - 15 dk` olan `PENDING` biletler `CANCELLED` statüsüne çekilir ve kritik inceleme logu düşülür.
+- [ ] 3. **Gerçek Asenkron Bilet İade Akışı (`POST /api/v1/tickets/{id}/refund` + `RefundEventConsumer`):**
   - `@Idempotent` koruması altında çalışan controller/servis ucu:
     - `COMPLETED` bilet için (etkinlik başlamamışsa ve sahiplik/ADMIN geçerliyse) bileti `TicketStatus.REFUND_PENDING` statüsüne çeker ve aynı DB transaction'ında `OutboxEvent("TicketRefundRequestedEvent")` kaydeder (istemciye hızlı `202 Accepted` / `200 OK` döner).
-  - **Kafka Consumer Tarafı (`RefundEventConsumer` — 6.4 Altyapısı Üzerinde):**
-    - `ticket-refund-requested` mesajını tüketir, `PaymentService.refund(paymentTransId)` çağrısını yapar.
-    - Başarılıysa kısa DB transaction'ında bilet `TicketStatus.REFUNDED` & `PayoutStatus.REFUNDED` yapılır, koltuk kontrollü iade geçişiyle `SOLD` $\rightarrow$ `AVAILABLE` durumuna çekilir (Partial Unique Index serbest kalır) ve bayat `hold:seat:{seatId}` temizlenir.
-    - Kalıcı hata / ret durumunda bilet `TicketStatus.REFUND_FAILED` olarak güncellenir ve koltuk `SOLD` kalır (fail-secure).
-- [ ] 3. **TDD Test Paketi:**
-  - `OrderSagaOrchestratorTest` (Unit): Mutlu yol (Faz 1 $\rightarrow$ mutex serbest $\rightarrow$ Faz 2 $\rightarrow$ Faz 3a + `OutboxEvent`), ödeme reddi telafisi (`PENDING` $\rightarrow$ `CANCELLED`), ödeme başarılı + Faz 3a DB hatasında otomatik `PaymentService.refund` kompanzasyonu.
-  - `AsyncRefundFlowTest`: `REFUND_PENDING` + Outbox yazımı, Kafka consumer'ın `PaymentService.refund` başarısında `REFUNDED` + `SOLD -> AVAILABLE` yapması, hata durumunda `REFUND_FAILED` bırakması.
+  - **State Pattern Genişletmesi (Stage 4.1 Uyumu):** `SoldSeatState` sınıfına kontrollü iade geçişi (`releaseForRefund`) eklenerek `SOLD` $\rightarrow$ `AVAILABLE` geçişi mevcut State Pattern bozulmadan domain seviyesinde güvenceye alınır.
+  - **Kafka Consumer Tarafı (`RefundEventConsumer`, `groupId = "refund-consumer-group"` — 6.4 Altyapısı Üzerinde):**
+    - `ticket-refund-requested` mesajını consumer-group bazlı Redis dedup (`kafka:processed:refund-consumer-group:{outboxEventId}`) + DB `status == REFUND_PENDING` çift korumasıyla tüketir ve `PaymentService.refund(paymentTransId)` çağrısını yapar.
+    - **Hata Ayrımı:** `PaymentGatewayException` (5xx / ağ kesintisi) yakalanmadan fırlatılır (dedup anahtarı temizlenir ve 6.4 Kafka retry + `.DLT` mekanizması devreye girer). `PaymentRejectedException` (4xx iş reddi) ise retry edilmeden yakalanıp bilet `TicketStatus.REFUND_FAILED` yapılır ve koltuk `SOLD` kalır (fail-secure).
+    - **Başarı & Event Choreography:** Kısa DB transaction'ında bilet `TicketStatus.REFUNDED` & `PayoutStatus.REFUNDED` yapılır, koltuk `releaseForRefund` ile `SOLD` $\rightarrow$ `AVAILABLE` durumuna çekilir (Partial Unique Index serbest kalır), aynı transaction'da bildirim için `OutboxEvent("TicketRefundedEvent")` yazılır ve bayat `hold:seat:{seatId}` temizlenir.
+- [ ] 4. **TDD Test Paketi:**
+  - `OrderSagaOrchestratorTest` (Unit): Mutlu yol (Faz 1 KYC + %10/%90 komisyon $\rightarrow$ mutex serbest $\rightarrow$ Faz 2 `subMerchantKey`/`subMerchantPrice` iletimi $\rightarrow$ Faz 3a + `OutboxEvent`), KYC'siz organizatör reddi (`409`), ödeme reddi telafisi (`PENDING` $\rightarrow$ `CANCELLED`), Faz 2 sırasında kilit düşmesi/başkasına geçmesi ve Faz 3a DB hatasında otomatik `PaymentService.refund` kompanzasyonu.
+  - `StalePendingTicketSchedulerTest`: 15 dakikayı aşan zombi `PENDING` biletlerin `CANCELLED` yapılması, yeni `PENDING` biletlerin korunması ve dağıtık kilit testi.
+  - `AsyncRefundFlowTest`: `REFUND_PENDING` + Outbox yazımı, `RefundEventConsumer` başarıda `REFUNDED` + `SoldSeatState.releaseForRefund` (`SOLD -> AVAILABLE`) + `TicketRefundedEvent` Outbox yazımı, `PaymentGatewayException` durumunda fırlatma (retry), `PaymentRejectedException` durumunda doğrudan `REFUND_FAILED` bırakması.
   - `TicketServicePurchaseTest` ve `TicketControllerTest` güncellemeleri.
 
 ---
@@ -164,8 +178,8 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     - Etkinlik üzerinde çözülmemiş (`PENDING`) fraud raporu yok (`EventReportRepository`).
     - Organizatör aktif (`!user.isSuspended && !user.isPayoutFrozen && user.subMerchantKey != null`).
     - Bilet `TicketStatus.COMPLETED` (veya `USED`) ve `PayoutStatus.HELD` durumunda.
-  - **%10 Komisyon Hesabı & Bilet Bazlı İzolasyon:**
-    - `BigDecimal` kuruş hassasiyeti (`RoundingMode.HALF_UP`) ile %10 platform komisyonu ve %90 net organizatör hakedişi hesaplanır.
+  - **%10 Komisyon Doğrulaması & Bilet Bazlı İzolasyon:**
+    - 6.5 ödeme anında `BigDecimal` (`RoundingMode.HALF_UP`) ile hesaplanıp `tickets` tablosunda kalıcılaştırılan `platform_commission` (%10) ve `organizer_net_amount` (%90) değerleri doğrulanır (eski/boş kayıt varsa fail-safe hesaplanır).
     - Her bilet için `PaymentService.approveEscrow(ticket.paymentItemTransId)` çağrılır; başarıda `PayoutStatus.APPROVED` ve `escrowApprovedAt = Instant.now()` ayrı kısa transaction (`REQUIRES_NEW`) ile kaydedilir (tekil ağ hatası batch'in geri kalanını bozmaz).
 - [ ] 2. **Dağıtık Zamanlayıcı (`EscrowSettlementScheduler`):**
   - `@Scheduled(cron = "0 0 * * * *")` + `DistributedLockService.tryLock("lock:scheduler:escrow-settlement", 0, 120_000)` leader-only kilidi ve `Pageable` (`PageRequest.of(0, 200)`) batch işleme.
@@ -178,7 +192,8 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ### Görev 6.7: İade Dalgası (Refund Surge) ve Anomali Tespit Motoru
 - [ ] 1. **Anomali Tespit Servisi (`RefundAnomalyService` & `RefundAnomalyDetectorScheduler`):**
   - `@Scheduled(cron = "0 */5 * * * *")` + `DistributedLockService.tryLock("lock:scheduler:refund-anomaly", 0, 60_000)` leader-only kilidi.
-  - **Anti-False-Positive Eşik Kuralı:**
+  - **Anti-False-Positive & Anti-Spam Filtre Kuralı:**
+    - Zaten askıya alınmış/dondurulmuş etkinlikler için 5 dakikada bir tekrar tekrar admin alarmı üretilmesini (spam) önlemek amacıyla sorgu yalnızca aktif ve henüz dondurulmamış (`event.status = 'PUBLISHED'` ve `!organizer.isPayoutFrozen`) etkinlikleri tarar.
     - Minimum satış hacmi (`totalTickets >= 10`) sağlanmalı ve iade oranı `(REFUND_PENDING + REFUNDED) / totalTickets >= 0.20` (%20+) olmalıdır.
   - **Otomatik Devre Kesici (Auto-Freeze) Aksiyonları:**
     1. Organizatörün `user.setPayoutFrozen(true)` yapılması.
@@ -189,7 +204,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `EventServiceImpl.createEvent`: `organizer.isPayoutFrozen() == true` ise fail-secure `BaseException(MessageType.ORGANIZER_PAYOUT_FROZEN, HttpStatus.FORBIDDEN)` fırlatılır.
   - `PATCH /api/v1/users/{id}/payout-freeze` (`@PreAuthorize("hasRole('ADMIN')")`): Admin incelemesi sonrası organizatörün payout blokesini yönetme ucu.
 - [ ] 3. **TDD Test Paketi:**
-  - `RefundAnomalyServiceTest`: %20 altı iadede aksiyon yok, düşük hacimde (`< 10`) false-positive koruması, $\ge 20\%$ iade dalgasında `isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden `SUSPENDED` ve `OutboxEvent` kaydı.
+  - `RefundAnomalyServiceTest`: %20 altı iadede aksiyon yok, düşük hacimde (`< 10`) false-positive koruması, $\ge 20\%$ iade dalgasında `isPayoutFrozen = true`, `PayoutStatus.FROZEN`, `EventService` üzerinden `SUSPENDED` ve `OutboxEvent` kaydı; zaten `SUSPENDED`/`isPayoutFrozen` etkinlikte ikinci taramada tekrar alarm üretilmediği (anti-spam) doğrulaması.
   - `EventServiceCreateFrozenTest`: `isPayoutFrozen = true` organizatörün yeni etkinlik açma denemesinde 403 Forbidden doğrulaması.
   - `RefundAnomalyDetectorSchedulerTest`: Dağıtık kilit kontrolü.
 
@@ -211,10 +226,10 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `POST /api/v1/tickets/validate-qr`:
     - DTO: `QrValidationRequestDto` (`@NotBlank String qrCodeHash`, `@NotNull UUID eventId`), `QrValidationResponseDto`.
     - `@PreAuthorize("hasRole('ADMIN') or @securityService.isEventOrganizer(#request.eventId)")`
-    - **Atomik Çift Giriş Koruması:** Koşullu DB güncellemesi (`WHERE qrCodeHash = :hash AND eventId = :eventId AND status = 'COMPLETED'`) ile aynı QR'ın iki turnikede eşzamanlı okutulması engellenir; kullanılmış bilette `409 Conflict` (`TICKET_ALREADY_USED`), geçersiz/iptal/yanlış etkinlik biletinde fail-secure `400`/`404` dönülür.
+    - **Etkinlik Durumu & Atomik Çift Giriş Koruması:** Etkinliğin `SUSPENDED` veya `CANCELLED` olmadığı doğrulanır (iptal/askıya alınmış etkinliğe giriş fail-secure `409 Conflict` / `EVENT_NOT_ACTIVE_FOR_ENTRY` ile reddedilir). Ardından koşullu DB güncellemesi (`WHERE qrCodeHash = :hash AND eventId = :eventId AND status = 'COMPLETED'`) ile aynı QR'ın iki turnikede eşzamanlı okutulması engellenir; kullanılmış bilette `409 Conflict` (`TICKET_ALREADY_USED`), geçersiz/iptal/yanlış etkinlik biletinde fail-secure `400`/`404` dönülür.
 - [ ] 4. **TDD Test Paketi:**
   - `QrCodeGeneratorServiceTest` & `PdfTicketGeneratorServiceTest`: PNG decode round-trip ve `%PDF-` magic header doğrulaması.
-  - `TicketQrValidationTest`: İlk okutmada `COMPLETED` $\rightarrow$ `USED`, ikinci okutmada 409, başka etkinlik bileti reddi ve RBAC 403 testleri.
+  - `TicketQrValidationTest`: İlk okutmada `COMPLETED` $\rightarrow$ `USED`, ikinci okutmada 409, `SUSPENDED`/`CANCELLED` etkinliğe ait bilette 409 reddi, başka etkinlik bileti reddi ve RBAC 403 testleri.
   - `TicketPdfControllerTest` (`@WebMvcTest`): `application/pdf` ham `byte[]` yanıtının JSON'a sarılmadığının doğrulaması.
 
 ---
@@ -240,7 +255,8 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - `pom.xml` içine `org.springframework.boot:spring-boot-starter-mail` eklenmesi.
   - `.env.example` ve `application.yaml` içine SMTP değişkenleri (`MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`) eklenmesi (hardcoded şifre yok).
   - `notification.email.EmailSenderService` interface'i (DIP) ve `SmtpEmailSenderServiceImpl` (`dev` profili için opsiyonel log-only / MailHog desteği).
-  - `NotificationConsumerService` üzerinden `TicketPurchasedEvent`, `AuthOtpRequestedEvent` ve `RefundSurgeAlertEvent` için asenkron e-posta gönderimi.
+  - `NotificationConsumerService` üzerinden `TicketPurchasedEvent`, `TicketRefundedEvent`, `AuthOtpRequestedEvent` ve `RefundSurgeAlertEvent` için asenkron e-posta gönderimi.
+  - **Head-of-Line Blocking Koruması:** `AuthOtpRequestedEvent` Outbox kayıtları yüksek öncelikle (`priority = 10`) yazılarak yoğun bilet satış trafiğinde 5 dakikalık OTP e-postalarının gecikmesi önlenir.
 - [ ] 2. **Redis OTP Servisi & Brute-Force Koruması (`OtpService`):**
   - `auth.service.OtpService` ve `RedisOtpServiceImpl`:
     - `SecureRandom` ile 6 haneli OTP üretimi; Redis'te (`otp:{purpose}:{email}`, TTL: 300 sn) **SHA-256 hash** olarak saklanır (asla düz metin değil).
@@ -262,11 +278,11 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 Aşama 6'nın tamamlanmış sayılması için aşağıdaki kriterlerin tümü sağlanmalıdır:
 1. `PaymentClient` / `SubMerchantClient` arayüzleri `iyzico.mode=live|mock` DIP geçişini desteklemeli; WireMock testlerinde 4xx hatalarının retry edilmediği, 5xx kesintilerinde programatik Resilience4j CircuitBreaker + Fallback ile fail-secure `503 Service Unavailable` dönüldüğü doğrulanmalıdır.
 2. `.env.example` içinde tüm İyzico ve SMTP değişkenleri belgelenmeli; kodda ve config'de hardcoded kimlik bilgisi bırakılmamalıdır.
-3. Flyway V10 (`users` KVKK tokenization + `tickets` escrow + `uk_tickets_active_seat` Partial Unique Index) ve V11 (`outbox_events` poller alanları) göçleri sorunsuz çalışmalı; iptal/iade edilmiş koltukların yeniden satılabildiği `@DataJpaTest` ile doğrulanmalıdır.
-4. `OutboxPublisherService` mesajları `acks=all` + `enable.idempotence=true` ayarlı Kafka'ya aktarmalı; `DefaultErrorHandler` kalıcı hataları 3 deneme sonunda (serileştirme hatalarını anında) `.DLT` konusuna yönlendirmeli ve consumer idempotency sağlanmalıdır.
-5. `OrderSagaOrchestrator` dış İyzico çağrısı sırasında ne DB transaction'ını ne de Redisson mutex'ini açık tutmalı; ödeme başarılı + DB finalize hatası durumunda otomatik iade kompanzasyonunu çalıştırmalı ve asenkron iade akışı Kafka üzerinden `REFUNDED` / `REFUND_FAILED` sonucuna ulaşmalıdır.
-6. `EscrowSettlementScheduler` ve `RefundAnomalyDetectorScheduler` leader-only dağıtık kilit ve `Pageable` batch ile çalışmalı; %20+ (min hacim $\ge 10$) iade dalgasında otomatik `isPayoutFrozen`, `PayoutStatus.FROZEN`, `EventService` üzerinden `SUSPENDED` + cache evict ve Outbox alarmı tetiklenmelidir.
-7. `GET /api/v1/tickets/{id}/pdf` ham `byte[]` PDF akışı `GlobalResponseHandler` tarafından bozulmadan dönmeli; `POST /api/v1/tickets/validate-qr` çift okutmayı atomik olarak engelleyip `409 Conflict` (`TICKET_ALREADY_USED`) üretmelidir.
+3. Flyway V10 (`users` KVKK tokenization + `tickets` escrow/`platform_commission`/`organizer_net_amount` + `uk_tickets_active_seat` Partial Unique Index) ve V11 (`outbox_events` `priority` ve poller alanları) göçleri sorunsuz çalışmalı; iptal/iade edilmiş koltukların yeniden satılabildiği `@DataJpaTest` ile doğrulanmalıdır.
+4. `OutboxPublisherService` mesajları öncelik sırasıyla (`priority DESC, created_at ASC`), kayıt bazlı kısa transaction izolasyonuyla ve tip-güvenli topic eşlemesiyle `acks=all` + `enable.idempotence=true` ayarlı Kafka'ya aktarmalı; `DefaultErrorHandler` kalıcı hataları 3 deneme sonunda (serileştirme hatalarını anında) `.DLT` konusuna yönlendirmeli ve consumer-group bazlı Redis idempotency (hata anında temizlenerek) sağlanmalıdır.
+5. `OrderSagaOrchestrator` dış İyzico çağrısı sırasında ne DB transaction'ını ne de Redisson mutex'ini açık tutmalı; Faz 1'de KYC ve %10/%90 komisyon hesabını yapıp Faz 2'ye `subMerchantKey`/`subMerchantPrice` iletmeli; Faz 3a'da kilit düşmesi/başkasına geçmesi veya DB finalize hatası durumunda otomatik iade kompanzasyonunu çalıştırmalı; `StalePendingTicketScheduler` zombi `PENDING` biletleri temizlemeli ve `RefundEventConsumer` `PaymentGatewayException`/`PaymentRejectedException` ayrımıyla `REFUNDED` (`SoldSeatState.releaseForRefund` + `TicketRefundedEvent`) veya `REFUND_FAILED` sonucuna ulaşmalıdır.
+6. `EscrowSettlementScheduler` ve `RefundAnomalyDetectorScheduler` leader-only dağıtık kilit ve `Pageable` batch ile çalışmalı; anomali taraması yalnızca aktif/dondurulmamış etkinlikleri inceleyerek sonsuz alarm spam'ini önlemeli; %20+ (min hacim $\ge 10$) iade dalgasında otomatik `isPayoutFrozen`, `PayoutStatus.FROZEN`, `EventService` üzerinden `SUSPENDED` + cache evict ve Outbox alarmı tetiklenmelidir.
+7. `GET /api/v1/tickets/{id}/pdf` ham `byte[]` PDF akışı `GlobalResponseHandler` tarafından bozulmadan dönmeli; `POST /api/v1/tickets/validate-qr` `SUSPENDED`/`CANCELLED` etkinlikleri reddetmeli ve çift okutmayı atomik olarak engelleyip `409 Conflict` (`TICKET_ALREADY_USED`) üretmelidir.
 8. `VenueSeatMapGraphQLResolver` salon krokisini over-fetching olmadan sunmalı, `GraphQlExceptionResolver` hataları fail-secure uzantılarla dönmelidir.
 9. 2FA OTP korumalı şifre değişikliği ve şifre sıfırlama akışları brute-force / user-enumeration korumalı çalışmalı ve işlem sonrası `TokenBlacklistService.revokeAllUserTokens` ile tüm aktif oturumları sonlandırmalıdır.
 10. `./mvnw clean test` komutu **0 hata, 0 başarısızlık** ile tamamlanmalıdır.
