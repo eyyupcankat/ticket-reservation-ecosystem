@@ -9,6 +9,7 @@ import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import com.eyyupcankat.ticketreservation.seat.service.SeatLockService;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -25,8 +26,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.redisson.api.RBucket;
-import org.redisson.api.RedissonClient;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -47,8 +46,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -84,7 +81,7 @@ class TicketServiceTest {
     private TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
 
     @Mock
-    private RedissonClient redissonClient;
+    private SeatLockService seatLockService;
 
     @InjectMocks
     private TicketServiceImpl ticketService;
@@ -167,11 +164,10 @@ class TicketServiceTest {
     // ─── purchaseTicket (Orchestration) ───────────────────────────────────────────
 
     @Test
-    @DisplayName("purchaseTicket: Dağıtık kilit altında delegate çalışır ve Redis hold key temizlenir")
+    @DisplayName("purchaseTicket: Dağıtık kilit altında delegate çalışır ve Redis hold key merkezi olarak temizlenir")
     @SuppressWarnings("unchecked")
     void purchaseTicket_ShouldExecuteUnderDistributedLockAndDeleteHoldKey() {
         // GIVEN
-        RBucket<Object> holdBucket = mock(RBucket.class);
         given(seatRepository.existsById(seatId)).willReturn(true);
         given(securityService.getAuthenticatedUser()).willReturn(userEntity);
         given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
@@ -181,7 +177,6 @@ class TicketServiceTest {
                 });
         given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
                 .willReturn(ticketResponseDto);
-        doReturn(holdBucket).when(redissonClient).getBucket("hold:seat:" + seatId);
 
         // WHEN
         TicketResponseDto result = ticketService.purchaseTicket(purchaseRequestDto);
@@ -191,7 +186,7 @@ class TicketServiceTest {
         assertThat(result.getStatus()).isEqualTo(TicketStatus.COMPLETED);
         verify(distributedLockService).executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class));
         verify(purchaseTransactionDelegate).executePurchaseTransaction(purchaseRequestDto, userId, false);
-        verify(holdBucket).delete();
+        verify(seatLockService).evictHoldKey(seatId);
     }
 
     @Test
@@ -215,7 +210,7 @@ class TicketServiceTest {
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE));
 
-        verify(redissonClient, never()).getBucket(anyString());
+        verify(seatLockService, never()).evictHoldKey(any());
     }
 
     @Test
@@ -303,10 +298,11 @@ class TicketServiceTest {
         assertThat(result.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
         // JPA Dirty Checking: Entity içinde status değişmiş mi?
         assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
+        verify(seatLockService, never()).evictHoldKey(any());
     }
 
     @Test
-    @DisplayName("initiateRefund: PENDING bilet CANCELLED statüsüne geçer ve bağlı koltuk AVAILABLE yapılır")
+    @DisplayName("initiateRefund: PENDING bilet CANCELLED statüsüne geçer, bağlı koltuk AVAILABLE yapılır ve Redis hold key temizlenir")
     void initiateRefund_WhenTicketIsPending_ShouldCancelTicketAndUnlockSeat() {
         // GIVEN
         ticketEntity.setStatus(TicketStatus.PENDING);
@@ -325,6 +321,7 @@ class TicketServiceTest {
         assertThat(result.getStatus()).isEqualTo(TicketStatus.CANCELLED);
         assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.CANCELLED);
         assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+        verify(seatLockService).evictHoldKey(seatId);
     }
 
     @Test

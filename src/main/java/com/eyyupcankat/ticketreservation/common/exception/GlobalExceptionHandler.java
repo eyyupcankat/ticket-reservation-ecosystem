@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.client.RedisException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -199,6 +200,38 @@ public class GlobalExceptionHandler {
         log.warn("Authentication failed on path [{}]: {}", request.getRequestURI(), ex.getMessage());
 
         MessageType messageType = MessageType.UNAUTHORIZED;
+        ApiError<String> error = buildApiError(
+                messageType.getHttpStatus().value(),
+                messageType.getCode(),
+                messageType.getMessage(),
+                request.getRequestURI());
+        return ResponseEntity.status(messageType.getHttpStatus()).body(error);
+    }
+
+    /**
+     * Redis altyapı kesintilerinde veya bağlantı zaman aşımlarında fırlatılan {@link RedisException}
+     * istisnalarını yakalar ve standart {@code ApiError} formatında HTTP 503 Service Unavailable döner.
+     *
+     * <p><b>Mimari Tasarım (Fail-Closed Kesinti Politikası):</b>
+     * Dağıtık kilit ({@code DistributedLockService}), idempotency ({@code IdempotencyAspect}),
+     * hız sınırlandırma ({@code RateLimitFilter}) ve token kara liste ({@code TokenBlacklistService})
+     * gibi güvenlik ve eşzamanlılık açısından kritik katmanlarda Redis kesintisi sessizce yutulmaz
+     * (Fail-Open uygulanmaz). Aksi halde çift rezervasyon (double-booking), iptal edilmiş JWT ile
+     * yetkisiz erişim (zombie token) veya brute-force saldırılarına karşı korumasızlık oluşur.
+     * Bu nedenle istek güvenli biçimde reddedilerek istemciye geçici altyapı kesintisini belirten
+     * {@link MessageType#SERVICE_UNAVAILABLE} ({@code 1021}, HTTP 503) yanıtı iletilir.
+     *
+     * @param ex      Redisson istemcisinden yükselen Redis altyapı istisnası
+     * @param request Hatanın oluştuğu HTTP isteği
+     * @return HTTP 503 durum kodu ve standart {@link ApiError} gövdesi içeren yanıt
+     */
+    @ExceptionHandler(RedisException.class)
+    public ResponseEntity<ApiError<String>> handleRedisException(
+            RedisException ex, HttpServletRequest request) {
+
+        log.error("Redis infrastructure error on path [{}]: {}", request.getRequestURI(), ex.getMessage(), ex);
+
+        MessageType messageType = MessageType.SERVICE_UNAVAILABLE;
         ApiError<String> error = buildApiError(
                 messageType.getHttpStatus().value(),
                 messageType.getCode(),

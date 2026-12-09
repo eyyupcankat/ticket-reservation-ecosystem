@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.client.RedisException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.lang.NonNull;
@@ -39,10 +40,12 @@ import java.util.List;
  *       varsayılan olarak bu filtreyi Servlet Container'a da kaydeder. {@code SecurityConfig} içindeki
  *       {@code FilterRegistrationBean.setEnabled(false)} tanımı ile filtrenin yalnızca Spring Security
  *       zincirinde bir kez çalışması garanti altına alınır.</li>
- *   <li><b>Merkezi İstisna Delegasyonu:</b> Filter katmanı {@code @RestControllerAdvice}
- *       ({@code GlobalExceptionHandler}) önünde çalıştığı için doğrudan exception fırlatmak yerine
- *       {@link HandlerExceptionResolver} aracılığıyla {@link MessageType#TOO_MANY_REQUESTS} (HTTP 429)
- *       yanıtını standart {@code ApiError} JSON formatında istemciye döner.</li>
+ *   <li><b>Merkezi İstisna Delegasyonu & Fail-Closed Kesinti Politikası:</b> Filter katmanı
+ *       {@code @RestControllerAdvice} ({@code GlobalExceptionHandler}) önünde çalıştığı için doğrudan
+ *       exception fırlatmak yerine {@link HandlerExceptionResolver} aracılığıyla kota aşımında
+ *       {@link MessageType#TOO_MANY_REQUESTS} (HTTP 429), Redis kesintisinde ({@link RedisException})
+ *       ise Fail-Closed yaklaşımla {@link MessageType#SERVICE_UNAVAILABLE} (HTTP 503) yanıtını
+ *       standart {@code ApiError} JSON formatında istemciye döner.</li>
  * </ul>
  */
 @Slf4j
@@ -97,7 +100,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
      * İsteğin HTTP metodu ve URI'sine göre {@link RateLimitTier} kademesini belirler,
      * istemci kimliği üzerinden kota tüketimini dener; kota aşıldığında
      * {@value #RETRY_AFTER_HEADER} başlığını ekleyerek {@link HandlerExceptionResolver} ile
-     * HTTP 429 yanıtı döner.
+     * HTTP 429 yanıtı döner. Redis altyapısı erişilemez durumdaysa ({@link RedisException}),
+     * Fail-Closed politikası gereği istek zincirini durdurur ve istisnayı
+     * {@link HandlerExceptionResolver} üzerinden HTTP 503 yanıtına yönlendirir.
      *
      * @param request     Gelen HTTP isteği
      * @param response    HTTP yanıt nesnesi
@@ -114,7 +119,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String clientIdentifier = resolveClientIdentifier(request);
         RateLimitTier tier = RateLimitTier.resolve(request.getMethod(), request.getRequestURI());
 
-        RateLimitDecision decision = rateLimitService.tryConsume(tier, clientIdentifier);
+        RateLimitDecision decision;
+        try {
+            decision = rateLimitService.tryConsume(tier, clientIdentifier);
+        } catch (RedisException ex) {
+            // Fail-Closed (Güvenli Kapanma) Politikası: Hız sınırlandırma katmanı bir güvenlik kalkanıdır.
+            // Redis kesintisinde hatayı sessizce yutup isteğe izin vermek (Fail-Open), sistemin
+            // brute-force ve DoS saldırılarına karşı tamamen korumasız kalmasına yol açar.
+            // İstisna HandlerExceptionResolver üzerinden GlobalExceptionHandler'a (HTTP 503) delege edilir.
+            log.error("Rate limit check failed due to Redis outage for client [{}] on [{} {}] (tier: {}): {}",
+                    clientIdentifier, request.getMethod(), request.getRequestURI(), tier, ex.getMessage(), ex);
+            handlerExceptionResolver.resolveException(request, response, null, ex);
+            return;
+        }
+
         if (!decision.allowed()) {
             log.warn("Rate limit exceeded for client [{}] on [{} {}] (tier: {}, retryAfter: {}s)",
                     clientIdentifier, request.getMethod(), request.getRequestURI(),

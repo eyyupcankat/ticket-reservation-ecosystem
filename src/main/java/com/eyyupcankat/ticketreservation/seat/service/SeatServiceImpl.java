@@ -38,6 +38,7 @@ public class SeatServiceImpl implements SeatService {
 
     private final SeatRepository seatRepository;
     private final SeatMapper seatMapper;
+    private final SeatLockService seatLockService;
 
     /**
      * Bir etkinliğe ait tüm koltukları getirir.
@@ -150,6 +151,9 @@ public class SeatServiceImpl implements SeatService {
         }
 
         Seat saved = seatRepository.save(seat);
+        // İdari statü değişikliği (BLOCKED/AVAILABLE) sonrası Redis'te kalmış olabilecek hold anahtarını temizle.
+        // evictHoldKey Fail-Closed çalıştığından Redis hatası durumunda @Transactional rollback tetiklenir (split-brain önlenir).
+        seatLockService.evictHoldKey(id);
         log.info("Seat status updated id=[{}] oldStatus=[{}] newStatus=[{}]", id, currentStatus, saved.getStatus());
         return seatMapper.toResponseDto(saved);
     }

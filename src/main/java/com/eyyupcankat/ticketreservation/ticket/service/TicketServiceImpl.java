@@ -7,6 +7,7 @@ import com.eyyupcankat.ticketreservation.common.security.service.SecurityService
 import com.eyyupcankat.ticketreservation.seat.entity.Seat;
 import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
 import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
+import com.eyyupcankat.ticketreservation.seat.service.SeatLockService;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -19,8 +20,6 @@ import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.redisson.api.RBucket;
-import org.redisson.api.RedissonClient;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -35,7 +34,8 @@ import java.util.UUID;
  * <ul>
  *   <li><b>Dağıtık Kilit &amp; Katı Rezervasyon:</b> Satın alma işleminde {@link DistributedLockService}
  *       mutex'i ({@code lock:seat:{seatId}}) alınır ve {@link TicketPurchaseTransactionDelegate} üzerinden
- *       DB transaction'ı commit edildikten sonra Redis {@code hold:seat:{seatId}} anahtarı silinir.</li>
+ *       DB transaction'ı commit edildikten sonra {@link SeatLockService#evictHoldKey(UUID)} ile Redis
+ *       {@code hold:seat:{seatId}} anahtarı merkezi olarak temizlenir (DIP).</li>
  *   <li>Criteria API ile birleşik bilet filtreleme ({@link TicketSpecification}).</li>
  *   <li>Etkinlik bazlı bilet aramada rol denetimi: Organizatör/Admin tüm biletleri, son kullanıcı yalnızca kendi biletlerini görür.</li>
  *   <li>İptal/İade ayrımı: COMPLETED bilet REFUND_PENDING statüsüne geçer; PENDING bilet ise doğrudan CANCELLED yapılır ve koltuk AVAILABLE durumuna geri döner.</li>
@@ -47,7 +47,6 @@ import java.util.UUID;
 public class TicketServiceImpl implements TicketService {
 
     private static final String LOCK_PREFIX = "lock:seat:";
-    private static final String HOLD_PREFIX = "hold:seat:";
     private static final long MUTEX_WAIT_TIME_MS = 3000;
     private static final long MUTEX_LEASE_TIME_MS = 5000;
 
@@ -57,7 +56,7 @@ public class TicketServiceImpl implements TicketService {
     private final SecurityService securityService;
     private final DistributedLockService distributedLockService;
     private final TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
-    private final RedissonClient redissonClient;
+    private final SeatLockService seatLockService;
 
     /**
      * Bilet satın alma orkestrasyonu.
@@ -102,9 +101,8 @@ public class TicketServiceImpl implements TicketService {
                             isAdmin
                     );
 
-                    // Transaction commit edildikten sonra 10 dakikalık Redis hold kilidini temizle
-                    RBucket<String> holdBucket = redissonClient.getBucket(HOLD_PREFIX + requestDto.getSeatId());
-                    holdBucket.delete();
+                    // Transaction commit edildikten sonra 10 dakikalık Redis hold kilidini SeatLockService üzerinden merkezi temizle
+                    seatLockService.evictHoldKey(requestDto.getSeatId());
 
                     return response;
                 }
@@ -184,6 +182,9 @@ public class TicketServiceImpl implements TicketService {
             Seat seat = seatRepository.findById(ticket.getSeatId()).orElse(null);
             if (seat != null) {
                 seat.setStatus(SeatStatus.AVAILABLE);
+                // PENDING bilet iptalinde koltuk AVAILABLE'a dönerken Redis'teki bayat hold anahtarı da temizlenir.
+                // evictHoldKey Fail-Closed olduğu için Redis hatasında @Transactional rollback ile DB/Redis tutarlılığı korunur.
+                seatLockService.evictHoldKey(seat.getId());
                 log.info("Seat [{}] unlocked and returned to AVAILABLE for cancelled ticket [{}]",
                         seat.getId(), ticketId);
             }

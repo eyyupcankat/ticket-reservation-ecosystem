@@ -46,8 +46,11 @@ import java.util.Objects;
  *   <li><b>JSON Serileştirme ({@code RBucket<String>} + {@code ObjectMapper}):</b> Controller dönüş DTO'su
  *       {@code GlobalResponseHandler} tarafından sarılmadan önce JSON olarak saklanır ve cache hit
  *       durumunda hedef dönüş tipine deserialize edilir.</li>
- *   <li><b>Fail-Safe Hata Temizliği:</b> Hedef metot herhangi bir istisna fırlattığında {@code PROCESSING}
- *       kilidi Redis'ten silinir, böylece istemci hatayı düzeltip aynı anahtarla güvenle yeniden deneyebilir.</li>
+ *   <li><b>Defansif Hata Temizliği (Defensive Cleanup):</b> Hedef metot herhangi bir istisna
+ *       fırlattığında {@code PROCESSING} kilidi Redis'ten silinir, böylece istemci hatayı düzeltip
+ *       aynı anahtarla güvenle yeniden deneyebilir. Temizlik çağrısı ({@code bucket.delete()}) ayrı bir
+ *       {@code try-catch} bloğu ile sarılarak olası bir Redis kesintisinin asıl iş kuralı veya ilk Redis
+ *       istisnasını maskelemesi engellenir.</li>
  * </ul>
  */
 @Slf4j
@@ -113,9 +116,18 @@ public class IdempotencyAspect {
             log.debug("Idempotent operation completed and cached under key [{}]", redisKey);
             return result;
         } catch (Throwable ex) {
-            // İş kuralı hatası veya geçici hata durumunda PROCESSING kilidini temizle (retry kilidini önle)
-            bucket.delete();
-            log.debug("Idempotent operation failed; cleared PROCESSING lock for key [{}]", redisKey);
+            // Defansif Hata Temizliği (Defensive Cleanup):
+            // Hedef metot bir iş kuralı hatası veya bucket.set(...) bir RedisException fırlattığında
+            // PROCESSING kilidini temizlemeyi deneriz. Ancak Redis kesintisi sırasında bucket.delete()
+            // çağrısı ikinci bir istisna fırlatabilir; temizlik hatası asıl iş kuralı veya ilk Redis
+            // istisnasını ASLA maskelememelidir (kayıt TTL süresi dolduğunda zaten otomatik silinecektir).
+            try {
+                bucket.delete();
+                log.debug("Idempotent operation failed; cleared PROCESSING lock for key [{}]", redisKey);
+            } catch (Exception cleanupEx) {
+                log.warn("Failed to clear PROCESSING idempotency lock for key [{}] after failure (original exception preserved): {}",
+                        redisKey, cleanupEx.getMessage(), cleanupEx);
+            }
             throw ex;
         }
     }

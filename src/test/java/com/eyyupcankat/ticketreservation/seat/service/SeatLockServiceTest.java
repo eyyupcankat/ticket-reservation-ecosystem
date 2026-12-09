@@ -17,10 +17,13 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
+import org.redisson.client.RedisException;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -34,6 +37,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -175,6 +179,7 @@ class SeatLockServiceTest {
             given(seatRepository.findById(seatId)).willReturn(Optional.of(seat));
             given(seatRepository.save(any(Seat.class))).willAnswer(inv -> inv.getArgument(0));
             given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+            given(rBucket.get()).willReturn(userId.toString());
 
             SeatResponseDto expectedDto = SeatResponseDto.builder()
                     .id(seatId)
@@ -191,6 +196,23 @@ class SeatLockServiceTest {
         }
 
         @Test
+        @DisplayName("GIVEN Redis hold key belongs to another user WHEN lockSeat called THEN fast-fails with 409 without acquiring mutex or hitting DB")
+        @SuppressWarnings("unchecked")
+        void lockSeat_WhenHoldKeyBelongsToAnotherUser_ShouldFastFailWithoutMutexOrDb() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+            given(rBucket.get()).willReturn(otherUserId.toString());
+
+            assertThatThrownBy(() -> seatLockService.lockSeat(seatId, userId))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.SEAT_ALREADY_LOCKED_BY_OTHER);
+
+            verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
+            verify(seatRepository, never()).findById(any());
+            verify(seatRepository, never()).save(any(Seat.class));
+        }
+
+        @Test
         @DisplayName("GIVEN Locked seat by another user WHEN lockSeat called THEN throws SEAT_ALREADY_LOCKED_BY_OTHER (409)")
         void lockSeat_WhenSeatLockedByAnotherUser_ShouldThrowConflict() {
             seat.setStatus(SeatStatus.LOCKED);
@@ -198,6 +220,7 @@ class SeatLockServiceTest {
             seat.setLockExpiresAt(Instant.now().plusSeconds(300));
             seat.initSeatState();
 
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
             given(distributedLockService.executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class)))
                     .willAnswer(invocation -> {
                         Supplier<Seat> supplier = invocation.getArgument(3);
@@ -220,6 +243,7 @@ class SeatLockServiceTest {
             seat.setStatus(SeatStatus.SOLD);
             seat.initSeatState();
 
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
             given(distributedLockService.executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class)))
                     .willAnswer(invocation -> {
                         Supplier<Seat> supplier = invocation.getArgument(3);
@@ -240,6 +264,7 @@ class SeatLockServiceTest {
             seat.setStatus(SeatStatus.BLOCKED);
             seat.initSeatState();
 
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
             given(distributedLockService.executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class)))
                     .willAnswer(invocation -> {
                         Supplier<Seat> supplier = invocation.getArgument(3);
@@ -257,6 +282,7 @@ class SeatLockServiceTest {
         @Test
         @DisplayName("GIVEN Non-existent seat WHEN lockSeat called THEN throws SEAT_NOT_FOUND (404)")
         void lockSeat_WhenSeatNotFound_ShouldThrowNotFound() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
             given(distributedLockService.executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class)))
                     .willAnswer(invocation -> {
                         Supplier<Seat> supplier = invocation.getArgument(3);
@@ -398,18 +424,57 @@ class SeatLockServiceTest {
     }
 
     @Nested
-    @DisplayName("Release Expired Locks Tests (Scheduler Batch)")
+    @DisplayName("Evict Hold Key Tests (Centralized Redis Cleanup)")
+    class EvictHoldKeyTests {
+
+        @Test
+        @DisplayName("GIVEN Valid seatId WHEN evictHoldKey called THEN deletes Redis hold bucket")
+        void evictHoldKey_WhenSeatIdValid_ShouldDeleteBucket() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+
+            seatLockService.evictHoldKey(seatId);
+
+            verify(redissonClient).getBucket("hold:seat:" + seatId);
+            verify(rBucket).delete();
+        }
+
+        @Test
+        @DisplayName("GIVEN Null seatId WHEN evictHoldKey called THEN throws INVALID_LOCK_PARAMETER")
+        void evictHoldKey_WhenSeatIdNull_ShouldThrowInvalidLockParameter() {
+            assertThatThrownBy(() -> seatLockService.evictHoldKey(null))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.INVALID_LOCK_PARAMETER);
+
+            verify(redissonClient, never()).getBucket(anyString());
+        }
+
+        @Test
+        @DisplayName("GIVEN Redis outage WHEN evictHoldKey called THEN propagates RedisException (Fail-Closed)")
+        void evictHoldKey_WhenRedisFails_ShouldPropagateRedisException() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+            given(rBucket.delete()).willThrow(new RedisException("Redis connection refused"));
+
+            assertThatThrownBy(() -> seatLockService.evictHoldKey(seatId))
+                    .isInstanceOf(RedisException.class)
+                    .hasMessageContaining("Redis connection refused");
+        }
+    }
+
+    @Nested
+    @DisplayName("Release Expired Locks Tests (Scheduler Pageable Batching)")
     class ReleaseExpiredLocksTests {
 
         @Test
-        @DisplayName("GIVEN Expired locked seats WHEN releaseExpiredLocks called THEN unlocks seats and deletes Redis keys")
+        @DisplayName("GIVEN Expired locked seats WHEN releaseExpiredLocks called THEN unlocks seats via Pageable batch and deletes Redis keys")
         void releaseExpiredLocks_WhenExpiredSeatsExist_ShouldReleaseAll() {
             seat.setStatus(SeatStatus.LOCKED);
             seat.setLockedBy(userId);
             seat.setLockExpiresAt(Instant.now().minusSeconds(10));
             seat.initSeatState();
 
-            given(seatRepository.findByStatusAndLockExpiresAtBefore(eq(SeatStatus.LOCKED), any(Instant.class)))
+            given(seatRepository.findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500))))
                     .willReturn(List.of(seat));
 
             given(distributedLockService.executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class)))
@@ -430,18 +495,73 @@ class SeatLockServiceTest {
             assertThat(seat.getLockExpiresAt()).isNull();
 
             verify(rBucket).delete();
+            verify(seatRepository, times(1)).findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500)));
         }
 
         @Test
         @DisplayName("GIVEN No expired seats WHEN releaseExpiredLocks called THEN returns 0")
         void releaseExpiredLocks_WhenNoExpiredSeats_ShouldReturnZero() {
-            given(seatRepository.findByStatusAndLockExpiresAtBefore(eq(SeatStatus.LOCKED), any(Instant.class)))
+            given(seatRepository.findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500))))
                     .willReturn(List.of());
 
             int releasedCount = seatLockService.releaseExpiredLocks();
 
             assertThat(releasedCount).isEqualTo(0);
             verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
+        }
+
+        @Test
+        @DisplayName("GIVEN Full first batch (500) and partial second batch (1) WHEN releaseExpiredLocks called THEN processes multiple batches and stops on partial batch")
+        @SuppressWarnings("unchecked")
+        void releaseExpiredLocks_WhenMultipleBatchesExist_ShouldLoopUntilPartialBatch() {
+            List<Seat> firstBatch = new ArrayList<>(500);
+            for (int i = 0; i < 500; i++) {
+                Seat s = Seat.builder().status(SeatStatus.LOCKED).build();
+                s.setId(UUID.randomUUID());
+                firstBatch.add(s);
+            }
+            Seat secondBatchSeat = Seat.builder().status(SeatStatus.LOCKED).build();
+            secondBatchSeat.setId(UUID.randomUUID());
+
+            given(seatRepository.findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500))))
+                    .willReturn(firstBatch, List.of(secondBatchSeat));
+
+            given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
+                    .willReturn(true);
+
+            int releasedCount = seatLockService.releaseExpiredLocks();
+
+            assertThat(releasedCount).isEqualTo(501);
+            verify(seatRepository, times(2)).findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500)));
+        }
+
+        @Test
+        @DisplayName("GIVEN Full batch where 0 seats can be released WHEN releaseExpiredLocks called THEN breaks loop immediately to avoid infinite loop")
+        @SuppressWarnings("unchecked")
+        void releaseExpiredLocks_WhenBatchReleasesZeroSeats_ShouldBreakImmediately() {
+            List<Seat> fullBatch = new ArrayList<>(500);
+            for (int i = 0; i < 500; i++) {
+                Seat s = Seat.builder().status(SeatStatus.LOCKED).build();
+                s.setId(UUID.randomUUID());
+                fullBatch.add(s);
+            }
+
+            given(seatRepository.findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500))))
+                    .willReturn(fullBatch);
+
+            given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
+                    .willReturn(false);
+
+            int releasedCount = seatLockService.releaseExpiredLocks();
+
+            assertThat(releasedCount).isEqualTo(0);
+            verify(seatRepository, times(1)).findByStatusAndLockExpiresAtBefore(
+                    eq(SeatStatus.LOCKED), any(Instant.class), eq(PageRequest.of(0, 500)));
         }
     }
 }

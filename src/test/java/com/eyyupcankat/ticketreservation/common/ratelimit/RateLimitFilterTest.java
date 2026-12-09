@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.client.RedisException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
@@ -43,6 +44,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
  *       ({@code request.getRemoteAddr()}) ayrımı; {@code X-Forwarded-For} başlığının yok sayılması.</li>
  *   <li>Kota aşımında {@code X-Rate-Limit-Retry-After-Seconds} başlığının eklenmesi ve
  *       {@link HandlerExceptionResolver} üzerinden 429 {@link BaseException} delegasyonu.</li>
+ *   <li>Redis kesintisinde ({@link RedisException}) Fail-Closed politikasıyla filtre zincirinin
+ *       durdurulup istisnanın {@link HandlerExceptionResolver}'a (HTTP 503) delege edilmesi.</li>
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
@@ -173,5 +176,26 @@ class RateLimitFilterTest {
         BaseException baseEx = (BaseException) exCaptor.getValue();
         assertThat(baseEx.getMessageType()).isEqualTo(MessageType.TOO_MANY_REQUESTS);
         assertThat(baseEx.getMessage()).contains("9");
+    }
+
+    @Test
+    @DisplayName("Should fail-closed and delegate RedisException to HandlerExceptionResolver when Redis is unavailable")
+    void shouldDelegateRedisExceptionToHandlerExceptionResolverOnRedisOutage() throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/v1/tickets");
+        request.setRemoteAddr("198.51.100.12");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        RedisException redisException = new RedisException("Redis connection refused");
+        given(rateLimitService.tryConsume(RateLimitTier.TIER_3_CRITICAL, "198.51.100.12"))
+                .willThrow(redisException);
+
+        rateLimitFilter.doFilter(request, response, filterChain);
+
+        verify(filterChain, never()).doFilter(any(), any());
+        assertThat(response.getHeader(RateLimitFilter.RETRY_AFTER_HEADER)).isNull();
+
+        ArgumentCaptor<Exception> exCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), exCaptor.capture());
+        assertThat(exCaptor.getValue()).isSameAs(redisException);
     }
 }

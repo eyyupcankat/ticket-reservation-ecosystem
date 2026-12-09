@@ -10,8 +10,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.client.RedisException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -33,6 +35,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -161,5 +164,34 @@ class JwtAuthenticationFilterTest {
 
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
         verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), any(UsernameNotFoundException.class));
+    }
+
+    @Test
+    @DisplayName("Should fail-closed and delegate RedisException to HandlerExceptionResolver when TokenBlacklistService fails")
+    void shouldDelegateRedisExceptionToResolverWhenBlacklistCheckFails() throws ServletException, IOException {
+        String token = "valid.jwt.token";
+        String email = "user@ticket.com";
+        String jti = "jti-redis-outage-123";
+        long issuedAtEpochSecond = 1_700_000_000L;
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+
+        TokenBlacklistService tokenBlacklistService = mock(TokenBlacklistService.class);
+        RedisException redisException = new RedisException("Redis connection timeout during blacklist lookup");
+
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(tokenBlacklistServiceProvider.getIfAvailable()).willReturn(tokenBlacklistService);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn(jti);
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(issuedAtEpochSecond);
+        given(tokenBlacklistService.isTokenRevoked(jti, email, issuedAtEpochSecond)).willThrow(redisException);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verifyNoInteractions(userDetailsService);
+        verifyNoInteractions(filterChain);
+
+        ArgumentCaptor<Exception> exCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), exCaptor.capture());
+        assertThat(exCaptor.getValue()).isSameAs(redisException);
     }
 }

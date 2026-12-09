@@ -210,23 +210,23 @@ Bu aşamada:
 ---
 
 ### Görev 5.7: Redis Dayanıklılık, Hızlı Ön-Eleme ve Dağıtık Zamanlayıcı Sertleştirme (Resilience & Hardening)
-- [ ] 1. **Fast-Fail Hold Kontrolü & Merkezi Hold Senkronizasyonu (`hold:seat:{seatId}`):**
+- [x] 1. **Fast-Fail Hold Kontrolü & Merkezi Hold Senkronizasyonu (`hold:seat:{seatId}`):**
   - `SeatLockServiceImpl.lockSeat` metodunun başında (Redisson mutex'i alınmadan ve PostgreSQL'e gidilmeden önce) `hold:seat:{seatId}` okunur.
   - Eğer Redis'te aktif bir hold kaydı varsa ve değeri mevcut `userId`'den farklıysa, DB ve mutex sırasına hiç girmeden anında `409 Conflict` (`SEAT_ALREADY_RESERVED_BY_OTHER`) dönülür. Aynı kullanıcıya aitse veya kayıt yoksa mutex + DB adımına geçilir.
   - **Merkezi Hold Temizliği (Stale Hold Önlemi):** `SeatLockService` üzerinde `evictHoldKey(UUID seatId)` sorumluluğu merkezileştirilir; `PATCH /api/v1/seats/{id}/status` ile koltuk statüsü değiştirildiğinde ve `TicketServiceImpl.initiateRefund` içinde `PENDING` bilet iptal edilip koltuk `AVAILABLE` yapıldığında bu metot çağrılarak bayat `hold:seat:{seatId}` anahtarlarının yanlış `409` üretmesi engellenir.
   - DB (`locked_by` ve `lock_expires_at`) her zaman son karar verici (Source of Truth) olarak korunur.
-- [ ] 2. **Dağıtık Scheduler Koruması & Pageable Batch Temizliği (`SeatLockExpirationScheduler`):**
+- [x] 2. **Dağıtık Scheduler Koruması & Pageable Batch Temizliği (`SeatLockExpirationScheduler`):**
   - Çoklu uygulama instance'ının aynı saniyede süresi dolmuş koltukları çekip birbirleriyle `OptimisticLockException` yarışına girmesini önlemek için `SeatLockExpirationScheduler`, `DistributedLockService.tryLock("lock:scheduler:seat-expiration", 0, 50_000)` ile sarılır.
   - Kilidi alamayan ikincil instance'lar o döngüyü güvenle atlar (`DEBUG` logu ile), kilidi alan leader instance işlemi tamamlayıp `finally` bloğunda kilidi bırakır.
   - **Pageable Batch Optimizasyonu:** 50.000 koltukluk etkinliklerde binlerce kilidin aynı anda düşmesi durumunda bellek baskısı ve 50 saniyelik `leaseTime` aşımını önlemek için `SeatRepository` sorgusu `Pageable` destekli (`findByStatusAndLockExpiresAtBefore(SeatStatus status, Instant now, Pageable pageable)`) hale getirilir ve `SeatLockServiceImpl.releaseExpiredLocks()` içinde batch limiti (örn. `PageRequest.of(0, 500)`) ile işlenir.
-- [ ] 3. **Fail-Closed Redis Kesinti Politikası (HTTP 503 Service Unavailable):**
+- [x] 3. **Fail-Closed Redis Kesinti Politikası (HTTP 503 Service Unavailable):**
   - `MessageType` içine `SERVICE_UNAVAILABLE` (HTTP 503) eklenir.
   - `GlobalExceptionHandler` içinde `org.redisson.client.RedisException` yakalanarak standart `ApiError` (`503 Service Unavailable`) formatında dönülür (`DistributedLockService`, `IdempotencyAspect` ve servis katmanları için).
   - **Filtre Katmanı Davranışı:**
     - `RateLimitFilter` içinde `rateLimitService.tryConsume(...)` çağrısı `try-catch (RedisException)` ile sarılır; kesinti anında hata sessizce yutulmaz (fail-closed) ve `HandlerExceptionResolver` üzerinden standart `503 Service Unavailable` yanıtı üretilir.
     - `JwtAuthenticationFilter` halihazırda `try-catch (Exception)` ile tüm istisnaları `HandlerExceptionResolver`'a delege ettiği için `@ExceptionHandler(RedisException.class)` eklendiğinde ek `try-catch` gerekmeden otomatik olarak `503` döner.
   - **IdempotencyAspect Güvenli Temizlik:** `IdempotencyAspect` içindeki `catch (Throwable ex)` bloğundaki `bucket.delete()` çağrısı ayrı bir `try-catch (Exception cleanupEx)` ile sarılır; böylece Redis kesintisi sırasında `bucket.delete()` ikinci bir `RedisException` fırlatarak asıl iş kuralı veya ilk Redis hatasını maskelemez (cleanup hatası `warn` olarak loglanır).
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `SeatLockServiceTest` güncellemesi: Başka kullanıcıya ait aktif `hold:seat:{seatId}` varken mutex ve DB çağrılmadan `409 Conflict` dönülmesinin (Fast-Fail), `evictHoldKey` çağrısının ve `releaseExpiredLocks()` içinde `Pageable` batch parametresiyle sorgu atıldığının doğrulanması.
   - `SeatServiceImpl` / `TicketServiceImpl` test güncellemeleri: `PATCH /seats/{id}/status` ve `PENDING` bilet iptalinde `evictHoldKey(seatId)` çağrısının doğrulanması.
   - `SeatLockExpirationSchedulerTest` güncellemesi: Dağıtık kilit alınamadığında `releaseExpiredLocks()` metodunun çağrılmadığının, alındığında ise çalışıp kilidi serbest bıraktığının doğrulanması.

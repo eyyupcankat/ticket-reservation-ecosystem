@@ -21,6 +21,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RBucket;
 import org.redisson.api.RedissonClient;
+import org.redisson.client.RedisException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -40,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -239,6 +241,50 @@ class IdempotencyAspectTest {
 
         verify(bucket).delete();
         verify(bucket, never()).set(anyString(), any(Duration.class));
+    }
+
+    @Test
+    @DisplayName("Hedef metot iş kuralı hatası fırlattığında bucket.delete() RedisException atsa bile asıl iş hatası korunur")
+    void enforceIdempotency_WhenProceedThrowsAndCleanupFails_ShouldPreserveOriginalBusinessException() throws Throwable {
+        request.addHeader(IdempotencyAspect.IDEMPOTENCY_HEADER, "req-006");
+        given(idempotent.key()).willReturn("");
+        given(idempotent.expireTimeMs()).willReturn(120_000L);
+        given(joinPoint.getArgs()).willReturn(new Object[]{requestDto});
+        doReturn(bucket).when(redissonClient).getBucket(anyString());
+        given(bucket.setIfAbsent(anyString(), any(Duration.class))).willReturn(true);
+
+        BaseException businessException = new BaseException(MessageType.SEAT_LOCK_EXPIRED, "A-01");
+        given(joinPoint.proceed()).willThrow(businessException);
+        given(bucket.delete()).willThrow(new RedisException("Redis connection lost during cleanup"));
+
+        assertThatThrownBy(() -> aspect.enforceIdempotency(joinPoint, idempotent))
+                .isSameAs(businessException);
+
+        verify(bucket).delete();
+        verify(bucket, never()).set(anyString(), any(Duration.class));
+    }
+
+    @Test
+    @DisplayName("bucket.set() RedisException fırlattığında bucket.delete() de başarısız olursa ilk RedisException korunur")
+    void enforceIdempotency_WhenBucketSetThrowsRedisExceptionAndCleanupFails_ShouldPreserveOriginalRedisException() throws Throwable {
+        request.addHeader(IdempotencyAspect.IDEMPOTENCY_HEADER, "req-007");
+        given(idempotent.key()).willReturn("");
+        given(idempotent.expireTimeMs()).willReturn(120_000L);
+        given(joinPoint.getArgs()).willReturn(new Object[]{requestDto});
+        doReturn(bucket).when(redissonClient).getBucket(anyString());
+        given(bucket.setIfAbsent(anyString(), any(Duration.class))).willReturn(true);
+        given(joinPoint.proceed()).willReturn(responseDto);
+
+        RedisException originalRedisException = new RedisException("Redis write timeout on COMPLETED record");
+        RedisException cleanupRedisException = new RedisException("Redis delete timeout during cleanup");
+        willThrow(originalRedisException).given(bucket).set(anyString(), any(Duration.class));
+        given(bucket.delete()).willThrow(cleanupRedisException);
+
+        assertThatThrownBy(() -> aspect.enforceIdempotency(joinPoint, idempotent))
+                .isSameAs(originalRedisException);
+
+        verify(bucket).set(anyString(), any(Duration.class));
+        verify(bucket).delete();
     }
 
     private String sha256(String input) throws Exception {

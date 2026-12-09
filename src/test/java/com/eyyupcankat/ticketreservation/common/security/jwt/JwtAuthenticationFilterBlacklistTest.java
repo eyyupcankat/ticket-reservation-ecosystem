@@ -13,6 +13,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.client.RedisException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -136,5 +137,32 @@ class JwtAuthenticationFilterBlacklistTest {
         assertThat(SecurityContextHolder.getContext().getAuthentication().getName()).isEqualTo(email);
         verify(filterChain).doFilter(request, response);
         verifyNoInteractions(handlerExceptionResolver);
+    }
+
+    @Test
+    @DisplayName("Redis kesintisinde (RedisException) Fail-Closed davranıp istisnayı HandlerExceptionResolver'a (503) delege etmeli")
+    void shouldFailClosedAndDispatchRedisExceptionToResolverWhenBlacklistLookupFails() throws ServletException, IOException {
+        String token = "valid.access.token";
+        String email = "user@example.com";
+        String jti = "redis-outage-jti";
+        long iat = 1_700_000_600L;
+
+        request.addHeader(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+
+        RedisException redisException = new RedisException("Redis connection refused during blacklist lookup");
+        given(jwtTokenProvider.getEmailFromToken(token)).willReturn(email);
+        given(jwtTokenProvider.getJtiFromToken(token)).willReturn(jti);
+        given(jwtTokenProvider.getIssuedAtEpochSecondFromToken(token)).willReturn(iat);
+        given(tokenBlacklistService.isTokenRevoked(jti, email, iat)).willThrow(redisException);
+
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+        verifyNoInteractions(userDetailsService);
+        verifyNoInteractions(filterChain);
+
+        ArgumentCaptor<Exception> exCaptor = ArgumentCaptor.forClass(Exception.class);
+        verify(handlerExceptionResolver).resolveException(eq(request), eq(response), isNull(), exCaptor.capture());
+        assertThat(exCaptor.getValue()).isSameAs(redisException);
     }
 }

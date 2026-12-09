@@ -41,6 +41,8 @@ public enum MessageType {
             "Idempotency-Key has already been used with a different request payload.",
             HttpStatus.BAD_REQUEST),
     TOKEN_REVOKED("1020", "JWT token has been revoked. Please re-authenticate.", HttpStatus.UNAUTHORIZED),
+    SERVICE_UNAVAILABLE("1021", "Service is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
 
     // 2xxx – User
     USER_NOT_FOUND("2000", "User with %s '%s' was not found.", HttpStatus.NOT_FOUND),
