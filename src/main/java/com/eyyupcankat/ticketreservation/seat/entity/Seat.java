@@ -180,4 +180,19 @@ public class Seat extends BaseEntity {
     public void unblock() {
         getState().unblock(this);
     }
+
+    /**
+     * Bilet iadesi sonucunda satılmış koltuğu kontrollü olarak serbest bırakır ({@code SOLD -> AVAILABLE})
+     * ve varsa artık kilit sahipliği bilgilerini ({@code lockedBy}, {@code lockExpiresAt}) temizler.
+     *
+     * <p><b>Mimarideki Rolü ve Akış:</b>
+     * Durum geçişini {@link SeatState#releaseForRefund(Seat)} metoduna delege eder. Koltuk
+     * {@code SOLD} durumunda değilse ilgili durum sınıfı fail-secure olarak
+     * {@code INVALID_SEAT_STATE_TRANSITION} istisnası fırlatır ve koltuk alanları değiştirilmez.
+     */
+    public void releaseForRefund() {
+        getState().releaseForRefund(this);
+        this.lockedBy = null;
+        this.lockExpiresAt = null;
+    }
 }

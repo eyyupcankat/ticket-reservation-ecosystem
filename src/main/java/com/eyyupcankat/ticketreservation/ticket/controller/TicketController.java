@@ -2,6 +2,7 @@ package com.eyyupcankat.ticketreservation.ticket.controller;
 
 import com.eyyupcankat.ticketreservation.common.idempotency.annotation.Idempotent;
 import com.eyyupcankat.ticketreservation.common.response.PageResponse;
+import com.eyyupcankat.ticketreservation.ticket.dto.RefundRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -101,16 +102,26 @@ public class TicketController {
     }
 
     /**
-     * POST /api/v1/tickets/{id}/refund → İade talebi başlatma.
-     * Yalnızca ADMIN veya biletin sahibi başlatabilir.
+     * POST /api/v1/tickets/{id}/refund → Asenkron bilet iade talebi başlatma.
      *
-     * @param id iade edilecek bilet UUID
-     * @return güncellenmiş bilet DTO'su (REFUND_PENDING)
+     * <p><b>Mimarideki Rolü ve HTTP 202 Accepted Tasarımı:</b>
+     * İade işlemi harici ödeme ağ geçidi (Iyzico) çağrısı içerdiği için senkron bloklama yerine
+     * Transactional Outbox + Kafka koreografisiyle asenkron yürütülür. Bu uç nokta bilet/etkinlik
+     * uygunluğunu doğrulayıp bileti {@code REFUND_PENDING} durumuna aldıktan hemen sonra
+     * {@code 202 Accepted} döner. Yalnızca {@code ADMIN} veya biletin asıl sahibi erişebilir;
+     * {@link Idempotent} korumasıyla mükerrer tıklamalar engellenir.
+     *
+     * @param id         iade edilecek biletin UUID'si
+     * @param requestDto opsiyonel iade gerekçesi içeren gövde ({@code null} olabilir)
+     * @return {@code REFUND_PENDING} durumuna geçirilmiş bilet DTO'su
      */
     @PostMapping("/{id}/refund")
     @Idempotent
+    @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasRole('ADMIN') or @securityService.isTicketOwner(#id)")
-    public TicketResponseDto initiateRefund(@PathVariable UUID id) {
-        return ticketService.initiateRefund(id);
+    public TicketResponseDto initiateRefund(
+            @PathVariable UUID id,
+            @RequestBody(required = false) @Valid RefundRequestDto requestDto) {
+        return ticketService.initiateRefund(id, requestDto);
     }
 }

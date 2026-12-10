@@ -4,6 +4,7 @@ import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.GlobalExceptionHandler;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.response.GlobalResponseHandler;
+import com.eyyupcankat.ticketreservation.ticket.dto.RefundRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -34,6 +35,8 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -368,36 +371,103 @@ class TicketControllerTest {
     // ─── POST /api/v1/tickets/{id}/refund ────────────────────────────────────────
 
     @Test
-    @DisplayName("POST /tickets/{id}/refund: COMPLETED bilet için iade başlatılır ve 200 OK döner")
-    void initiateRefund_WhenCompletedTicket_ShouldReturn200() throws Exception {
+    @DisplayName("POST /tickets/{id}/refund: Boş gövde ile COMPLETED bilet için asenkron iade başlatılır ve 202 Accepted döner")
+    void initiateRefund_WithoutBody_ShouldReturn202Accepted() throws Exception {
         TicketResponseDto refundingTicket = TicketResponseDto.builder()
                 .id(ticketId)
                 .status(TicketStatus.REFUND_PENDING)
                 .build();
 
-        given(ticketService.initiateRefund(ticketId)).willReturn(refundingTicket);
+        given(ticketService.initiateRefund(eq(ticketId), isNull())).willReturn(refundingTicket);
 
         mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status", is(202)))
+                .andExpect(jsonPath("$.payload.id", is(ticketId.toString())))
                 .andExpect(jsonPath("$.payload.status", is("REFUND_PENDING")));
     }
 
     @Test
-    @DisplayName("POST /tickets/{id}/refund: COMPLETED olmayan bilet için 400 Bad Request döner")
-    void initiateRefund_WhenNotCompleted_ShouldReturn400() throws Exception {
-        given(ticketService.initiateRefund(ticketId))
-                .willThrow(new BaseException(MessageType.PAYMENT_FAILED, ticketId.toString(),
-                        "Only COMPLETED tickets can be refunded."));
+    @DisplayName("POST /tickets/{id}/refund: Geçerli RefundRequestDto gövdesi ile 202 Accepted döner")
+    void initiateRefund_WithValidReasonBody_ShouldReturn202Accepted() throws Exception {
+        RefundRequestDto request = RefundRequestDto.builder()
+                .reason("Cannot attend the event")
+                .build();
+
+        TicketResponseDto refundingTicket = TicketResponseDto.builder()
+                .id(ticketId)
+                .status(TicketStatus.REFUND_PENDING)
+                .build();
+
+        given(ticketService.initiateRefund(eq(ticketId), any(RefundRequestDto.class))).willReturn(refundingTicket);
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status", is(202)))
+                .andExpect(jsonPath("$.payload.status", is("REFUND_PENDING")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: 500 karakteri aşan reason ile 400 Bad Request döner")
+    void initiateRefund_WithReasonExceeding500Chars_ShouldReturn400() throws Exception {
+        RefundRequestDto request = RefundRequestDto.builder()
+                .reason("a".repeat(501))
+                .build();
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errorCode", is("BAD_REQUEST")))
+                .andExpect(jsonPath("$.message.reason").exists());
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: İadeye uygun olmayan bilet için 409 Conflict (TICKET_NOT_ELIGIBLE_FOR_REFUND) döner")
+    void initiateRefund_WhenTicketNotEligible_ShouldReturn409() throws Exception {
+        given(ticketService.initiateRefund(eq(ticketId), nullable(RefundRequestDto.class)))
+                .willThrow(new BaseException(MessageType.TICKET_NOT_ELIGIBLE_FOR_REFUND,
+                        ticketId.toString(), TicketStatus.USED));
 
         mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode", is("5001")));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("5011")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: Hakedişi onaylanmış bilet için 409 Conflict (TICKET_PAYOUT_ALREADY_APPROVED) döner")
+    void initiateRefund_WhenPayoutAlreadyApproved_ShouldReturn409() throws Exception {
+        given(ticketService.initiateRefund(eq(ticketId), nullable(RefundRequestDto.class)))
+                .willThrow(new BaseException(MessageType.TICKET_PAYOUT_ALREADY_APPROVED,
+                        ticketId.toString(), "APPROVED"));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("5012")));
+    }
+
+    @Test
+    @DisplayName("POST /tickets/{id}/refund: Başlamış etkinlik bileti için 409 Conflict (EVENT_NOT_ELIGIBLE_FOR_REFUND) döner")
+    void initiateRefund_WhenEventNotEligible_ShouldReturn409() throws Exception {
+        given(ticketService.initiateRefund(eq(ticketId), nullable(RefundRequestDto.class)))
+                .willThrow(new BaseException(MessageType.EVENT_NOT_ELIGIBLE_FOR_REFUND,
+                        eventId.toString(), "Event has already started"));
+
+        mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("5013")));
     }
 
     @Test
     @DisplayName("POST /tickets/{id}/refund: Olmayan bilet için 404 Not Found döner")
     void initiateRefund_WhenTicketNotFound_ShouldReturn404() throws Exception {
-        given(ticketService.initiateRefund(ticketId))
+        given(ticketService.initiateRefund(eq(ticketId), nullable(RefundRequestDto.class)))
                 .willThrow(new BaseException(MessageType.TICKET_NOT_FOUND, "id", ticketId.toString()));
 
         mockMvc.perform(post("/api/v1/tickets/{id}/refund", ticketId))

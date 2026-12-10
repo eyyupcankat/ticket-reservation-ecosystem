@@ -167,6 +167,41 @@ class IyzicoPaymentClientWireMockTest {
     }
 
     @Test
+    @DisplayName("Iyzico /payment/refund 'already refunded' (5090 / mesaj) yanıtı hata fırlatmak yerine idempotent başarı dönmelidir")
+    void shouldReturnIdempotentSuccessWhenIyzicoReportsAlreadyRefunded() {
+        // Given - Iyzico retry sırasında "already refunded" iş reddi döndürür
+        wireMockServer.stubFor(post(urlEqualTo("/payment/refund"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                        .withBody("""
+                                {
+                                  "status": "failure",
+                                  "errorCode": "5090",
+                                  "errorMessage": "Payment transaction has already been refunded"
+                                }
+                                """)));
+
+        PaymentRefundRequest refundRequest = new PaymentRefundRequest(
+                "refund-retry-conv-1",
+                "iyz-pay-9090",
+                "iyz-item-9090",
+                new BigDecimal("250.00"),
+                "TRY",
+                "USER_REQUESTED");
+
+        // When
+        PaymentRefundResult result = client.refund(refundRequest);
+
+        // Then: PaymentRejectedException fırlatılmamalı, idempotent PaymentRefundResult dönmeli
+        assertThat(result).isNotNull();
+        assertThat(result.refundTransId()).isEqualTo("already-refunded-iyz-pay-9090");
+        assertThat(result.paymentTransId()).isEqualTo("iyz-pay-9090");
+        assertThat(result.refundedAmount()).isEqualByComparingTo(new BigDecimal("250.00"));
+        assertThat(result.processedAt()).isNotNull();
+    }
+
+    @Test
     @DisplayName("HTTP 400 / 402 kart reddi yanıtları PaymentGatewayException değil PaymentRejectedException fırlatmalıdır")
     void shouldThrowPaymentRejectedExceptionOn400And402CardDeclined() {
         // Given - HTTP 402 Payment Required

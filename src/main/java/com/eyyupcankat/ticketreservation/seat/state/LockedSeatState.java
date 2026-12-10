@@ -13,8 +13,9 @@ import lombok.extern.slf4j.Slf4j;
  * <ul>
  *   <li>{@link #releaseLock(Seat)}: Zaman aşımı (TTL) veya kullanıcı iptali durumunda kilit bırakılır → {@link AvailableSeatState}.</li>
  *   <li>{@link #sell(Seat)}: Ödeme başarıyla tamamlandığında koltuk kesin olarak satılır → {@link SoldSeatState}.</li>
- *   <li>Geçersiz İşlemler: Kilitli bir koltuk tekrar kilitlenemez, bloke edilemez veya doğrudan bloke kaldırılamaz.
- *       Bu durumlarda fail-secure olarak {@link MessageType#INVALID_SEAT_STATE_TRANSITION} fırlatılır.</li>
+ *   <li>Geçersiz İşlemler: Kilitli bir koltuk tekrar kilitlenemez, bloke edilemez, doğrudan bloke kaldırılamaz
+ *       veya iade için serbest bırakılamaz. Bu durumlarda fail-secure olarak
+ *       {@link MessageType#INVALID_SEAT_STATE_TRANSITION} fırlatılır.</li>
  * </ul>
  */
 @Slf4j
@@ -47,6 +48,19 @@ public class LockedSeatState implements SeatState {
     @Override
     public void unblock(Seat seat) {
         log.warn("Fail-Secure: Cannot unblock seat [id={}] because it is currently LOCKED", seat.getId());
+        throw new BaseException(MessageType.INVALID_SEAT_STATE_TRANSITION, getStatus(), SeatStatus.AVAILABLE);
+    }
+
+    /**
+     * Geçici kilitli durumdaki bir koltuk satılmadığı için iade serbest bırakma işlemi geçersizdir;
+     * fail-secure olarak reddedilir.
+     *
+     * @param seat iade serbest bırakma denenmekte olan koltuk entity nesnesi
+     * @throws BaseException {@link MessageType#INVALID_SEAT_STATE_TRANSITION}
+     */
+    @Override
+    public void releaseForRefund(Seat seat) {
+        log.warn("Fail-Secure: Cannot release seat [id={}] for refund because it is currently LOCKED", seat.getId());
         throw new BaseException(MessageType.INVALID_SEAT_STATE_TRANSITION, getStatus(), SeatStatus.AVAILABLE);
     }
 

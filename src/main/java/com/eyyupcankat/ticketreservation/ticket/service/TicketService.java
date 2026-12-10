@@ -1,5 +1,6 @@
 package com.eyyupcankat.ticketreservation.ticket.service;
 
+import com.eyyupcankat.ticketreservation.ticket.dto.RefundRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
@@ -9,10 +10,10 @@ import org.springframework.data.domain.Pageable;
 import java.util.UUID;
 
 /**
- * Service contract for Ticket domain operations.
+ * Ticket domain operasyonları için servis sözleşmesi.
  *
- * <p>OCP: Ödeme stratejisi (Iyzico, mock) değiştiğinde bu interface değişmez;
- * yalnızca implementasyon veya enjekte edilen PaymentClient değişir.
+ * <p><b>SOLID - OCP &amp; DIP:</b> Ödeme stratejisi (Iyzico, mock) veya asenkron iade altyapısı
+ * değiştiğinde bu arayüz değişmez; yalnızca somut implementasyon veya enjekte edilen bağımlılıklar değişir.
  */
 public interface TicketService {
 
@@ -43,12 +44,27 @@ public interface TicketService {
     Page<TicketResponseDto> searchTickets(TicketFilterRequestDto filter, Pageable pageable);
 
     /**
-     * İade veya iptal talebini başlatır.
-     * İş Kuralı: COMPLETED bilet REFUND_PENDING'e çekilir.
-     * PENDING bilet ise doğrudan CANCELLED yapılır ve bağlı koltuk serbest bırakılır (AVAILABLE).
+     * Tamamlanmış bir bilet için asenkron iade sürecini başlatır.
      *
-     * @param ticketId işlem yapılacak bilet UUID
-     * @return güncellenmiş bilet DTO'su
+     * <p><b>Mimarideki Rolü ve Akış:</b>
+     * İstemci isteğini harici ödeme ağ geçidi gecikmelerinden izole etmek için bileti atomik bir
+     * veritabanı transaction'ında {@code REFUND_PENDING} statüsüne çeker ve aynı transaction içinde
+     * {@code TicketRefundRequestedEvent} Outbox kaydını oluşturur. Gerçek ödeme iadesi ve koltuk
+     * serbest bırakma işlemi asenkron Kafka tüketicisi ({@code RefundEventConsumer}) tarafından yürütülür.
+     *
+     * @param ticketId   iade talebi başlatılacak biletin UUID'si
+     * @param requestDto opsiyonel iade gerekçesini taşıyan istek DTO'su ({@code null} olabilir)
+     * @return {@code REFUND_PENDING} durumuna geçirilmiş bilet DTO'su
      */
-    TicketResponseDto initiateRefund(UUID ticketId);
+    TicketResponseDto initiateRefund(UUID ticketId, RefundRequestDto requestDto);
+
+    /**
+     * Gerekçe gövdesi olmadan varsayılan gerekçeyle ({@code "USER_REQUESTED"}) asenkron iade talebini başlatır.
+     *
+     * @param ticketId iade talebi başlatılacak biletin UUID'si
+     * @return {@code REFUND_PENDING} durumuna geçirilmiş bilet DTO'su
+     */
+    default TicketResponseDto initiateRefund(UUID ticketId) {
+        return initiateRefund(ticketId, null);
+    }
 }

@@ -175,7 +175,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ---
 
 ### Görev 6.5b: Asenkron Bilet İade Akışı & Event Choreography (`POST /refund` & `RefundEventConsumer`)
-- [ ] 1. **Asenkron İade Başlatıcı (`POST /api/v1/tickets/{id}/refund`):**
+- [x] 1. **Asenkron İade Başlatıcı (`POST /api/v1/tickets/{id}/refund`):**
   - `@Idempotent` koruması altında çalışan controller/servis ucu:
     - Yalnızca `TicketStatus.COMPLETED` ve **`payoutStatus == PayoutStatus.HELD`** (hakedişi organizatöre aktarılmış `APPROVED` biletler standart akışla iade edilemez) biletlerde (sahiplik/ADMIN geçerliyse) çalışır.
     - **Etkinlik Durumu & Tarih Kuralı:**
@@ -183,13 +183,13 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
       - `EventStatus.CANCELLED` veya `EventStatus.SUSPENDED` etkinliklerde kullanıcı mağduriyetini önlemek adına etkinlik başlangıç tarihi şartı aranmaksızın iade talebi kabul edilir.
       - `EventStatus.COMPLETED` etkinliklerde standart iade `409 Conflict` ile reddedilir.
     - Doğrulamalar geçtiğinde bilet `TicketStatus.REFUND_PENDING` statüsüne çekilir ve aynı DB transaction'ında `OutboxEvent("TicketRefundRequestedEvent")` kaydedilir (istemciye hızlı `202 Accepted` / `200 OK` döner).
-- [ ] 2. **State Pattern Genişletmesi (Stage 4.1 Uyumu):**
+- [x] 2. **State Pattern Genişletmesi (Stage 4.1 Uyumu):**
   - `SoldSeatState` sınıfına kontrollü iade geçişi (`releaseForRefund`) eklenerek `SOLD` $\rightarrow$ `AVAILABLE` geçişi mevcut State Pattern bozulmadan domain seviyesinde güvenceye alınır.
-- [ ] 3. **Kafka Consumer Tarafı (`RefundEventConsumer`, `groupId = "refund-consumer-group"` — 6.4 Altyapısı Üzerinde):**
+- [x] 3. **Kafka Consumer Tarafı (`RefundEventConsumer`, `groupId = "refund-consumer-group"` — 6.4 Altyapısı Üzerinde):**
   - `ticket-refund-requested` mesajını `X-Outbox-Event-Id` header'ı üzerinden 6.4'ün iki aşamalı Redis idempotency'si (`"PROCESSING"` [60s] $\rightarrow$ `"DONE"` [24h]) + DB `status == REFUND_PENDING` çift korumasıyla tüketir ve deterministik `conversationId` ile `PaymentService.refund(...)` çağrısını yapar.
   - **Hata Ayrımı & Retry Idempotency:** `PaymentGatewayException` (5xx / ağ kesintisi) yakalanmadan fırlatılır (`"PROCESSING"` kilidi temizlenir ve 6.4 Kafka retry + `.DLT` mekanizması devreye girer). Ağ timeout'u sonrası retry sırasında İyzico'dan gelen "already refunded" yanıtı idempotent başarı kabul edilir (yanlışlıkla `REFUND_FAILED` yapılmaz). Gerçek `PaymentRejectedException` (4xx iş reddi) ise retry edilmeden yakalanıp bilet `TicketStatus.REFUND_FAILED` yapılır ve koltuk `SOLD` kalır (fail-secure).
   - **Başarı & Event Choreography:** Kısa DB transaction'ında bilet `TicketStatus.REFUNDED` & `PayoutStatus.REFUNDED` yapılır, koltuk `releaseForRefund` ile `SOLD` $\rightarrow$ `AVAILABLE` durumuna çekilir (Partial Unique Index serbest kalır), aynı transaction'da bildirim için `OutboxEvent("TicketRefundedEvent")` yazılır ve bayat `hold:seat:{seatId}` temizlenir.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `AsyncRefundFlowTest`: `REFUND_PENDING` + Outbox yazımı, `payoutStatus == APPROVED` biletin iadesinin reddi (`409`), `PUBLISHED` (başlamış/başlamamış), `CANCELLED`/`SUSPENDED` (tarih şartı olmadan izin) ve `COMPLETED` (`409` reddi) etkinlik kuralları, `RefundEventConsumer` başarıda `REFUNDED` + `SoldSeatState.releaseForRefund` (`SOLD -> AVAILABLE`) + `TicketRefundedEvent` Outbox yazımı, `PaymentGatewayException` durumunda fırlatma (retry), retry sırasında "already refunded" yanıtının idempotent başarı olarak işlenmesi, gerçek `PaymentRejectedException` durumunda doğrudan `REFUND_FAILED` bırakması.
   - `TicketControllerTest` refund ucu güncellemeleri.
 

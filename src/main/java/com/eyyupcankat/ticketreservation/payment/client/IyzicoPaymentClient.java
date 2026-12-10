@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -162,9 +163,18 @@ public class IyzicoPaymentClient implements PaymentClient {
     /**
      * Iyzico {@code POST /payment/refund} uç noktasına iade (refund) isteği gönderir.
      *
+     * <p><b>Tekrar Deneme İdempotency Davranışı (Already Refunded):</b>
+     * Asenkron Kafka tüketimi (at-least-once delivery) veya ağ zaman aşımı sonrası yeniden deneme
+     * sırasında Iyzico ödemeyi önceki çağrıda iade etmiş ancak yanıtı istemciye ulaşmamış olabilir.
+     * Bu durumda Iyzico {@code 5090}/{@code 5094} hata kodu veya "already refunded" / "daha önce iade"
+     * mesajıyla red döner. {@link #isAlreadyRefunded(PaymentRejectedException)} bu senaryoyu tespit
+     * ettiğinde işlemi başarısız saymak yerine deterministik idempotent bir {@link PaymentRefundResult}
+     * döndürerek iade koreografisinin takılmasını engeller.
+     *
      * @param request İade edilecek işlem kimliği, tutar, para birimi ve gerekçe bilgileri
      * @return İade işlem kimliğini ve tutarını içeren {@link PaymentRefundResult}
-     * @throws PaymentRejectedException İade isteği iş kuralları gereği reddedildiğinde (4xx / failure)
+     * @throws PaymentRejectedException İade isteği iş kuralları gereği reddedildiğinde (zaten iade
+     *                                  edilmiş olma durumu hariç)
      * @throws PaymentGatewayException  Ağ geçidi 5xx döndürdüğünde veya zaman aşımı yaşandığında
      */
     @Override
@@ -182,7 +192,25 @@ public class IyzicoPaymentClient implements PaymentClient {
             payload.put("reason", request.reason());
         }
 
-        JsonNode root = postToIyzico(REFUND_URI, payload);
+        JsonNode root;
+        try {
+            root = postToIyzico(REFUND_URI, payload);
+        } catch (PaymentRejectedException ex) {
+            // Yeniden deneme / at-least-once teslimat sırasında Iyzico iadeyi daha önce tamamladıysa
+            // hata fırlatmak yerine idempotent başarı sonucu döndürülür.
+            if (isAlreadyRefunded(ex)) {
+                String idempotentRefundId = "already-refunded-" + request.paymentTransId();
+                log.info("[IYZICO] Payment already refunded on gateway (idempotent retry): "
+                                + "conversationId={}, paymentTransId={}, errorCode={}",
+                        request.conversationId(), request.paymentTransId(), ex.getErrorCode());
+                return new PaymentRefundResult(
+                        idempotentRefundId,
+                        request.paymentTransId(),
+                        request.amount(),
+                        Instant.now());
+            }
+            throw ex;
+        }
 
         String refundTransId = firstNonBlank(
                 root.path("paymentTransactionId").asText(null),
@@ -207,6 +235,38 @@ public class IyzicoPaymentClient implements PaymentClient {
                 paymentTransId,
                 refundedAmount,
                 Instant.now());
+    }
+
+    /**
+     * Iyzico'dan dönen {@link PaymentRejectedException} hatasının "ödeme zaten iade edilmiş"
+     * durumunu temsil edip etmediğini belirler.
+     *
+     * <p>Hem bilinen Iyzico hata kodlarını ({@code 5090}, {@code 5094}) hem de İngilizce/Türkçe
+     * hata mesajı kalıplarını büyük/küçük harf duyarsız olarak kontrol eder.
+     *
+     * @param ex Iyzico tarafından fırlatılan red istisnası
+     * @return Ödeme sağlayıcı tarafında zaten iade edilmişse {@code true}, aksi halde {@code false}
+     */
+    private boolean isAlreadyRefunded(PaymentRejectedException ex) {
+        if (ex == null) {
+            return false;
+        }
+        String errorCode = ex.getErrorCode();
+        if ("5090".equals(errorCode) || "5094".equals(errorCode)) {
+            return true;
+        }
+        String message = ex.getMessage();
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        // Türkçe 'İ' -> 'i' ve İngilizce 'I' -> 'i' dönüşümlerinde yanlış negatif önlemek için her iki locale kontrol edilir.
+        String lowerRoot = message.toLowerCase(Locale.ROOT);
+        String lowerTr = message.toLowerCase(Locale.forLanguageTag("tr"));
+        return lowerRoot.contains("already refunded")
+                || lowerRoot.contains("already been refunded")
+                || lowerRoot.contains("already_refunded")
+                || lowerRoot.contains("daha önce iade")
+                || lowerTr.contains("daha önce iade");
     }
 
     /**

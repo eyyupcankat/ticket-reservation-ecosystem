@@ -39,6 +39,9 @@ public class MockPaymentClient implements PaymentClient {
     /** Ağ geçidi erişilemez / zaman aşımı ({@link PaymentGatewayException}) senaryosunu tetikleyen anahtar. */
     public static final String TRIGGER_FAIL_GATEWAY = "FAIL_GATEWAY";
 
+    /** Ödemenin sağlayıcı tarafında zaten iade edilmiş olduğu (idempotent tekrar deneme) senaryosunu tetikleyen anahtar. */
+    public static final String TRIGGER_ALREADY_REFUNDED = "ALREADY_REFUNDED";
+
     private static final String DEFAULT_CURRENCY = "TRY";
 
     /**
@@ -95,6 +98,8 @@ public class MockPaymentClient implements PaymentClient {
      * <ul>
      *   <li>{@code paymentTransId} değeri {@code FAIL_GATEWAY} ile başlıyorsa {@link PaymentGatewayException} fırlatır.</li>
      *   <li>{@code paymentTransId} değeri {@code FAIL_DECLINED} ile başlıyorsa {@link PaymentRejectedException} fırlatır.</li>
+     *   <li>{@code paymentTransId} değeri {@code ALREADY_REFUNDED} ile başlıyorsa {@code already-refunded-<paymentTransId>}
+     *       kimliği ile idempotent {@link PaymentRefundResult} döndürür.</li>
      *   <li>Diğer durumlarda {@code mock-refund-<uuid>} kimliği ile başarılı {@link PaymentRefundResult} döndürür.</li>
      * </ul>
      *
@@ -115,6 +120,17 @@ public class MockPaymentClient implements PaymentClient {
         if (paymentTransId != null && paymentTransId.startsWith(TRIGGER_FAIL_DECLINED)) {
             log.warn("[MOCK] Refund declined deterministically: paymentTransId={}", paymentTransId);
             throw new PaymentRejectedException("MOCK_REFUND_DECLINED", "Refund declined by mock gateway");
+        }
+
+        if (paymentTransId != null && paymentTransId.startsWith(TRIGGER_ALREADY_REFUNDED)) {
+            String idempotentRefundId = "already-refunded-" + paymentTransId;
+            log.info("[MOCK] Payment already refunded (idempotent retry): conversationId={}, paymentTransId={}, refundTransId={}",
+                    request.conversationId(), paymentTransId, idempotentRefundId);
+            return new PaymentRefundResult(
+                    idempotentRefundId,
+                    paymentTransId,
+                    request.amount(),
+                    Instant.now());
         }
 
         String refundTransId = "mock-refund-" + UUID.randomUUID();

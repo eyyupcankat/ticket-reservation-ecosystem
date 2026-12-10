@@ -5,25 +5,29 @@ import com.eyyupcankat.ticketreservation.common.exception.MessageType;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
-import com.eyyupcankat.ticketreservation.seat.entity.Seat;
-import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
-import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
-import com.eyyupcankat.ticketreservation.seat.service.SeatLockService;
+import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.payment.enums.PayoutStatus;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
+import com.eyyupcankat.ticketreservation.ticket.entity.OutboxEvent;
 import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
+import com.eyyupcankat.ticketreservation.ticket.enums.OutboxEventType;
 import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
 import com.eyyupcankat.ticketreservation.ticket.mapper.TicketMapper;
+import com.eyyupcankat.ticketreservation.ticket.repository.OutboxEventRepository;
 import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -61,7 +65,10 @@ class TicketServiceTest {
     private TicketRepository ticketRepository;
 
     @Mock
-    private SeatRepository seatRepository;
+    private EventRepository eventRepository;
+
+    @Mock
+    private OutboxEventRepository outboxEventRepository;
 
     @Mock
     private TicketMapper ticketMapper;
@@ -72,8 +79,8 @@ class TicketServiceTest {
     @Mock
     private OrderSagaOrchestrator orderSagaOrchestrator;
 
-    @Mock
-    private SeatLockService seatLockService;
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @InjectMocks
     private TicketServiceImpl ticketService;
@@ -84,7 +91,6 @@ class TicketServiceTest {
     private UUID eventId;
 
     private User userEntity;
-    private Seat seatEntity;
     private Event eventEntity;
     private Ticket ticketEntity;
     private TicketResponseDto ticketResponseDto;
@@ -103,15 +109,6 @@ class TicketServiceTest {
                 .build();
         userEntity.setId(userId);
 
-        seatEntity = Seat.builder()
-                .eventId(eventId)
-                .seatCode("VIP-01")
-                .price(BigDecimal.valueOf(500.00))
-                .status(SeatStatus.AVAILABLE)
-                .version(0L)
-                .build();
-        seatEntity.setId(seatId);
-
         eventEntity = Event.builder()
                 .userId(UUID.randomUUID())
                 .name("Summer Festival")
@@ -128,7 +125,10 @@ class TicketServiceTest {
                 .eventId(eventId)
                 .purchasePrice(BigDecimal.valueOf(500.00))
                 .qrCodeHash(UUID.randomUUID().toString())
+                .paymentTransId("pay-trans-500")
+                .paymentItemTransId("pay-item-500")
                 .status(TicketStatus.COMPLETED)
+                .payoutStatus(PayoutStatus.HELD)
                 .build();
         ticketEntity.setId(ticketId);
         ticketEntity.setCreatedAt(LocalDateTime.now());
@@ -221,12 +221,14 @@ class TicketServiceTest {
     // ─── initiateRefund ───────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("initiateRefund: COMPLETED bilet başarıyla REFUND_PENDING statüsüne geçer")
-    void initiateRefund_WhenTicketIsCompleted_ShouldSetRefundPendingStatus() {
+    @DisplayName("initiateRefund: COMPLETED + HELD bilet ve gelecekteki PUBLISHED etkinlik için REFUND_PENDING ve OutboxEvent kaydedilir")
+    void initiateRefund_WhenTicketIsCompleted_ShouldSetRefundPendingAndSaveOutbox() {
         // GIVEN
         ticketEntity.setStatus(TicketStatus.COMPLETED);
+        ticketEntity.setPayoutStatus(PayoutStatus.HELD);
         given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
-        given(ticketMapper.toResponseDto(any())).willReturn(
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(
                 TicketResponseDto.builder().id(ticketId).status(TicketStatus.REFUND_PENDING).build()
         );
 
@@ -235,36 +237,33 @@ class TicketServiceTest {
 
         // THEN
         assertThat(result.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
-        // JPA Dirty Checking: Entity içinde status değişmiş mi?
         assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
-        verify(seatLockService, never()).evictHoldKey(any());
+        verify(ticketRepository).save(ticketEntity);
+
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        assertThat(outboxCaptor.getValue().getEventType()).isEqualTo(OutboxEventType.TICKET_REFUND_REQUESTED);
+        assertThat(outboxCaptor.getValue().getAggregateId()).isEqualTo(ticketId);
     }
 
     @Test
-    @DisplayName("initiateRefund: PENDING bilet CANCELLED statüsüne geçer, bağlı koltuk AVAILABLE yapılır ve Redis hold key temizlenir")
-    void initiateRefund_WhenTicketIsPending_ShouldCancelTicketAndUnlockSeat() {
-        // GIVEN
+    @DisplayName("initiateRefund: PENDING bilet için legacy iptal yerine TICKET_NOT_ELIGIBLE_FOR_REFUND (409) fırlatılır")
+    void initiateRefund_WhenTicketIsPending_ShouldThrowTicketNotEligibleForRefund() {
+        // GIVEN: PENDING biletler Stage 6.5a Saga & StalePendingTicketScheduler tarafından yönetilir
         ticketEntity.setStatus(TicketStatus.PENDING);
-        seatEntity.setStatus(SeatStatus.LOCKED);
-
         given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(ticketMapper.toResponseDto(any())).willReturn(
-                TicketResponseDto.builder().id(ticketId).status(TicketStatus.CANCELLED).build()
-        );
 
-        // WHEN
-        TicketResponseDto result = ticketService.initiateRefund(ticketId);
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.TICKET_NOT_ELIGIBLE_FOR_REFUND));
 
-        // THEN
-        assertThat(result.getStatus()).isEqualTo(TicketStatus.CANCELLED);
-        assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.CANCELLED);
-        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
-        verify(seatLockService).evictHoldKey(seatId);
+        verify(outboxEventRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("initiateRefund: COMPLETED veya PENDING olmayan bilet için PAYMENT_FAILED fırlatılır")
+    @DisplayName("initiateRefund: COMPLETED olmayan (REFUNDED) bilet için TICKET_NOT_ELIGIBLE_FOR_REFUND fırlatılır")
     void initiateRefund_WhenTicketIsAlreadyRefunded_ShouldThrowBaseException() {
         // GIVEN: Bilet zaten REFUNDED durumunda
         ticketEntity.setStatus(TicketStatus.REFUNDED);
@@ -274,7 +273,9 @@ class TicketServiceTest {
         assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.PAYMENT_FAILED));
+                        .isEqualTo(MessageType.TICKET_NOT_ELIGIBLE_FOR_REFUND));
+
+        verify(outboxEventRepository, never()).save(any());
     }
 
     @Test

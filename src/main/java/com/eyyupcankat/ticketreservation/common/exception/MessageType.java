@@ -101,6 +101,15 @@ public enum MessageType {
     TICKET_PURCHASE_IN_PROGRESS("5010",
             "A ticket purchase for seat '%s' is already in progress.",
             HttpStatus.CONFLICT),
+    TICKET_NOT_ELIGIBLE_FOR_REFUND("5011",
+            "Ticket '%s' is not eligible for refund. Current status: %s.",
+            HttpStatus.CONFLICT),
+    TICKET_PAYOUT_ALREADY_APPROVED("5012",
+            "Ticket '%s' cannot be refunded because organizer payout is not HELD (current payout status: %s).",
+            HttpStatus.CONFLICT),
+    EVENT_NOT_ELIGIBLE_FOR_REFUND("5013",
+            "Ticket refund is not allowed for event '%s': %s.",
+            HttpStatus.CONFLICT),
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
