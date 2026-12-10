@@ -1,11 +1,20 @@
 package com.eyyupcankat.ticketreservation.common.config;
 
+import com.eyyupcankat.ticketreservation.notification.kafka.NonRetryableKafkaMessageException;
 import com.eyyupcankat.ticketreservation.ticket.enums.OutboxEventType;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
+import org.springframework.util.backoff.FixedBackOff;
 
 /**
  * Apache Kafka topic ve Dead Letter Topic (DLT) tanımlarını yöneten merkezi yapılandırma sınıfı.
@@ -182,5 +191,77 @@ public class KafkaConfig {
                 .partitions(partitions)
                 .replicas(replicas)
                 .build();
+    }
+
+    /**
+     * Ana domain topic'lerini dinleyen consumer'lar için birincil Kafka listener container factory bean'ini oluşturur.
+     *
+     * <p><b>Hata Yönetimi ve Yeniden Deneme (Retry + DLT) Stratejisi:</b>
+     * <ul>
+     *   <li><b>Backoff Politikası:</b> Geçici hatalarda (ör. Redis/ağ kesintisi) 1000 ms aralıkla
+     *       en fazla 2 kez yeniden deneme yapılır (1 ilk deneme + 2 retry = toplam 3 deneme).</li>
+     *   <li><b>Dead Letter Topic (DLT) Yönlendirmesi:</b> Tüm denemeler tükendiğinde veya yeniden
+     *       denenmeyecek (non-retryable) bir istisna fırlatıldığında {@link DeadLetterPublishingRecoverer}
+     *       kaydı orijinal başlıklarıyla (headers) birlikte {@code <original-topic>.DLT} topic'ine aktarır.</li>
+     *   <li><b>Seçici Non-Retryable İstisnalar:</b> Yalnızca kalıcı veri/şema hataları
+     *       ({@link JsonProcessingException}, {@link IllegalArgumentException},
+     *       {@link NonRetryableKafkaMessageException}) hemen DLT'ye yönlendirilir; geçici altyapı
+     *       hatalarını temsil edebilen {@code BaseException.class} kesinlikle bu listeye eklenmez.</li>
+     * </ul>
+     *
+     * @param consumerFactory Spring Kafka tarafından sağlanan string key/value consumer factory
+     * @param kafkaTemplate   başarısız kayıtları {@code .DLT} topic'ine yayınlamak için kullanılan template
+     * @return DLT ve retry politikası yapılandırılmış birincil {@link ConcurrentKafkaListenerContainerFactory}
+     */
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory,
+            KafkaTemplate<String, String> kafkaTemplate) {
+        // Spring Kafka varsayılan olarak "-dlt" sonekini kullanır; bu projedeki topic adlandırma standardı ".DLT" (DLT_SUFFIX) olduğu için
+        // hedef topic ve partition açıkça çözümlenerek kayıtların <original-topic>.DLT topic'ine gitmesi sağlanır.
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
+                kafkaTemplate,
+                (record, ex) -> new TopicPartition(record.topic() + DLT_SUFFIX, record.partition())
+        );
+        // 1 ilk deneme + 2 yeniden deneme (1000 ms sabit aralık) = toplam 3 deneme.
+        DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, new FixedBackOff(1000L, 2L));
+
+        // BaseException.class burada EKLENMEZ; aksi halde KAFKA_IDEMPOTENCY_UNAVAILABLE gibi geçici
+        // altyapı hataları da yeniden denenmeden doğrudan DLT'ye düşerdi.
+        errorHandler.addNotRetryableExceptions(
+                JsonProcessingException.class,
+                IllegalArgumentException.class,
+                NonRetryableKafkaMessageException.class
+        );
+
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.setCommonErrorHandler(errorHandler);
+        return factory;
+    }
+
+    /**
+     * Dead Letter Topic ({@code *.DLT}) dinleyicileri için izole edilmiş listener container factory bean'ini oluşturur.
+     *
+     * <p><b>Sonsuz Döngü Koruması:</b> Bu factory üzerinde {@link DeadLetterPublishingRecoverer}
+     * kesinlikle tanımlanmaz ve {@link FixedBackOff} {@code (0L, 0L)} olarak ayarlanır. Böylece
+     * {@code DeadLetterConsumerService} içinde beklenmeyen bir hata oluşsa dahi kayıt
+     * {@code *.DLT.DLT} gibi sonsuz bir zincire yönlendirilmez; hata loglanır ve offset commit edilir.
+     *
+     * @param consumerFactory Spring Kafka tarafından sağlanan string key/value consumer factory
+     * @return recoverer ve retry içermeyen izole DLT {@link ConcurrentKafkaListenerContainerFactory}
+     */
+    @Bean
+    public ConcurrentKafkaListenerContainerFactory<String, String> dltKafkaListenerContainerFactory(
+            ConsumerFactory<String, String> consumerFactory) {
+        // Recoverer yok ve retry=0: hata yalnızca loglanır ve offset commit edilerek *.DLT.DLT döngüsü önlenir.
+        DefaultErrorHandler dltErrorHandler = new DefaultErrorHandler(new FixedBackOff(0L, 0L));
+
+        ConcurrentKafkaListenerContainerFactory<String, String> factory =
+                new ConcurrentKafkaListenerContainerFactory<>();
+        factory.setConsumerFactory(consumerFactory);
+        factory.setCommonErrorHandler(dltErrorHandler);
+        return factory;
     }
 }

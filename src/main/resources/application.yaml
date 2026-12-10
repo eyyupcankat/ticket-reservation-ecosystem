@@ -39,6 +39,10 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       properties:
         enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 springdoc:
   api-docs:
@@ -69,6 +73,8 @@ app:
     batch-size: 100
     max-retries: 5
     send-timeout-seconds: 5
+  notification:
+    admin-email: ${NOTIFICATION_ADMIN_EMAIL:admin@ticketreservation.local}
 
 iyzico:
   mode: ${IYZICO_MODE:mock}

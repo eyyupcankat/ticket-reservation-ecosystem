@@ -116,6 +116,9 @@ public enum MessageType {
     UNKNOWN_OUTBOX_EVENT_TYPE("9000", "Unknown or unsupported outbox event type: '%s'.",
             HttpStatus.INTERNAL_SERVER_ERROR),
     KAFKA_PUBLISH_FAILED("9001", "Failed to publish outbox event '%s' to Kafka topic '%s': %s",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    INVALID_KAFKA_MESSAGE("9002", "Invalid or malformed Kafka message: %s", HttpStatus.BAD_REQUEST),
+    KAFKA_IDEMPOTENCY_UNAVAILABLE("9003", "Kafka consumer idempotency store is unavailable: %s",
             HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;

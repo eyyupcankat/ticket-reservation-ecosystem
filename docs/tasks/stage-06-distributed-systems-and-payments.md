@@ -119,7 +119,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ---
 
 ### Görev 6.4: Kafka Consumer, Retry & Dead Letter Queue (DLQ / DLT)
-- [ ] 1. **Consumer Hata Yönetimi, DLT İzolasyonu & `EmailSenderService` (DIP) Konfigürasyonu:**
+- [x] 1. **Consumer Hata Yönetimi, DLT İzolasyonu & `EmailSenderService` (DIP) Konfigürasyonu:**
   - `KafkaConfig`:
     - Standart `ConcurrentKafkaListenerContainerFactory` üzerinde `DefaultErrorHandler` + `DeadLetterPublishingRecoverer`:
       - `FixedBackOff(1000L, 2L)` (1 ilk deneme + 2 retry = toplam 3 deneme).
@@ -127,7 +127,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
       - 3 deneme sonunda kurtarılamayan mesajlar otomatik olarak `<original-topic>.DLT` (örn. `ticket-purchased.DLT`) konusuna orijinal hata header'larıyla taşınır.
     - **Ayrı DLT Container Factory (`dltKafkaListenerContainerFactory`):** `DeadLetterConsumerService`'in varsayılan `DeadLetterPublishingRecoverer`'ı devralarak hata anında `<topic>.DLT.DLT` üretmesini / sonsuz döngüye girmesini önlemek için, recoverer içermeyen ve yalnızca yapısal hata loglayıp offset commit eden ayrı bir `ConcurrentKafkaListenerContainerFactory` bean'i tanımlanır.
   - **OCP/DIP Bildirim Soyutlaması (6.10 Refactor Önleme):** `notification.email.EmailSenderService` interface'i ve varsayılan `LoggingEmailSenderService` implementasyonu (`@ConditionalOnMissingBean(EmailSenderService.class)` veya profil/property tabanlı) bu görevde tanımlanır; 6.10'da `SmtpEmailSenderServiceImpl` eklendiğinde `NotificationConsumerService` hiç değiştirilmeden SMTP'ye geçer.
-- [ ] 2. **İki Aşamalı Idempotent Consumer & DLT Consumer (`NotificationConsumerService`, `DeadLetterConsumerService`):**
+- [x] 2. **İki Aşamalı Idempotent Consumer & DLT Consumer (`NotificationConsumerService`, `DeadLetterConsumerService`):**
   - `NotificationConsumerService` (`groupId = "notification-consumer-group"`): Bildirim ve kritik finansal alarm konularını (`ticket-purchased`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`, `payment-compensation-failed`) dinler ve `EmailSenderService` arayüzü üzerinden iletir — `ticket-refund-requested` konusunu **dinlemez** (iade iş mantığı yalnızca 6.5 `RefundEventConsumer`'a aittir; sorumluluk ayrımı + Event Choreography). `payment-compensation-failed` mesajı geldiğinde kritik yapısal hata logu ve admin alarm akışı tetiklenir.
   - **İki Aşamalı Atomik Consumer-Group Bazlı Idempotency & Pod Crash Koruması:** At-least-once teslimat, rebalance ve **pod çökmesi (OOMKill/SIGKILL)** kaynaklı sessiz mesaj kaybını önlemek için `X-Outbox-Event-Id` header'ı okunur ve `kafka:processed:{consumerGroup}:{outboxEventId}` anahtarı iki aşamalı yönetilir:
     1. İşleme başlamadan önce kısa süreli atomik kilit konur: `SET NX EX 60` (değer: `"PROCESSING"`). Anahtar zaten varsa (`"PROCESSING"` veya `"DONE"`) mükerrer işleme atlanır.
@@ -135,7 +135,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
     3. Hata fırlatıldığında (hem retryable hem de `.DLT` replay'inin bloklanmaması için not-retryable hatalarda) `catch` bloğunda anahtar `DEL` ile temizlenir. Pod `catch` çalışmadan çökse bile 60 sn sonra kilit düşerek güvenli yeniden işleme izin verir.
     4. Redis erişilemezse sessizce geçilmez; fail-secure exception fırlatılarak mesaj Kafka retry / `.DLT` akışına devredilir.
   - `DeadLetterConsumerService` (`containerFactory = "dltKafkaListenerContainerFactory"`): `*.DLT` konularını dinleyip `topic`, `partition`, `offset`, `exception-message` bilgilerini yapısal hata loguna düşürür (asla `.DLT.DLT` veya sonsuz retry döngüsüne girmez).
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `KafkaDlqIntegrationTest` (`@EmbeddedKafka`):
     - Sürekli hata fırlatan mesajın 3 deneme sonunda `ticket-purchased.DLT` konusuna düştüğü ve `DeadLetterConsumerService` tarafından `dltKafkaListenerContainerFactory` ile yakalandığı (hata anında `"PROCESSING"` kilidinin temizlenip retry'ı engellemediği).
     - `JsonProcessingException` (not-retryable) durumunda beklemeden doğrudan `.DLT` konusuna yönlendirildiği ve Redis dedup anahtarının gelecekteki `.DLT` replay'ini engellemeyecek şekilde temizlendiği.
