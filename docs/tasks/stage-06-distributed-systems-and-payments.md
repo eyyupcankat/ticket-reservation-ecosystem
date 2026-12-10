@@ -96,23 +96,23 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ---
 
 ### Görev 6.3: Transactional Outbox Pattern & Kafka Producer (Dual-Write Güvenliği)
-- [ ] 1. **Bağımlılık & Flyway V11 Şema Güncellemesi:**
-  - `pom.xml` içine `org.springframework.kafka:spring-kafka` ve test kapsamında `org.springframework.kafka:spring-kafka-test` eklenmesi.
+- [x] 1. **Bağımlılık & Flyway V11 Şema Güncellemesi:**
+  - `pom.xml` içine `org.springframework.boot:spring-boot-starter-kafka` ve test kapsamında `org.springframework.kafka:spring-kafka-test` eklenmesi.
   - `V11__enhance_outbox_events_for_poller.sql`:
     - `outbox_events` tablosuna `priority INTEGER NOT NULL DEFAULT 0` (OTP gibi düşük gecikmeli olayların yoğun bilet satış trafiğinde Head-of-Line Blocking'e takılmaması için), `retry_count INTEGER NOT NULL DEFAULT 0`, `next_retry_at TIMESTAMP WITH TIME ZONE` (kısa süreli Kafka kesintilerinde exponential backoff ile kayıtların anında `FAILED` olmasını önlemek için), `last_error TEXT`, `processed_at TIMESTAMP WITH TIME ZONE` kolonlarının eklenmesi.
     - `idx_outbox_status_next_retry_priority_created_at` (`(status, next_retry_at, priority DESC, created_at ASC)`) composite indeksinin oluşturulması.
   - `OutboxEvent.java` ve `OutboxEventRepository` (`findReadyPendingEvents`: `WHERE status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at <= :now) ORDER BY priority DESC, created_at ASC`, `Pageable`) güncellemeleri.
-- [ ] 2. **Kafka Producer & Topic Konfigürasyonu (`KafkaConfig` & `KafkaEventProducerService`):**
+- [x] 2. **Kafka Producer & Topic Konfigürasyonu (`KafkaConfig` & `KafkaEventProducerService`):**
   - `application.yaml`: `spring.kafka.bootstrap-servers` (`${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}`), producer `acks=all`, `enable.idempotence=true`, `retries=3`.
   - `common.config.KafkaConfig`: `NewTopic` bean'leri (`ticket-purchased`, `ticket-refund-requested`, `ticket-refunded`, `auth-otp-requested`, `refund-surge-alert`, `payment-compensation-failed` ve bunların `.DLT` karşılıkları).
   - **Tip-Güvenli Event $\rightarrow$ Topic Eşlemesi (`OutboxEventType` / sabit harita):** Her `event_type` için hedef Kafka topic'i tip-güvenli olarak çözümlenir; bilinmeyen event tipi sessizce atlanmaz, fail-secure istisna fırlatılır.
   - **Standart Kafka Header Sözleşmesi:** `notification.kafka.KafkaEventProducerService` mesajı `KafkaTemplate<String, String>` + `ProducerRecord` / `MessageBuilder` üzerinden `aggregateId.toString()` partition key'i ve standart başlıklarla (`X-Outbox-Event-Id`, `X-Event-Type`) gönderir (domain JSON payload'ını kirletmeden 6.4/6.5 consumer idempotency sözleşmesini sağlar) ve broker onayını zaman aşımıyla senkron bekler.
-- [ ] 3. **Outbox Poller (`OutboxPublisherService`):**
+- [x] 3. **Outbox Poller (`OutboxPublisherService`):**
   - `@Scheduled(fixedDelay = 3000)` + `DistributedLockService.tryLock("lock:scheduler:outbox-publisher", 0, 30_000)` leader-only dağıtık kilidi.
   - `Pageable` (`PageRequest.of(0, 100)`) ile zamanı gelmiş (`next_retry_at IS NULL OR next_retry_at <= NOW()`) `OutboxStatus.PENDING` kayıtlar öncelik sırasıyla (`priority DESC, createdAt ASC`) çekilir.
   - **Kayıt Bazlı Kısa Transaction İzolasyonu:** 100'lük batch tek `@Transactional` içinde dönmez; her kayıt Kafka'ya iletildikten sonra kendi bağımsız kısa transaction'ında (`TransactionTemplate` / `REQUIRES_NEW`) `status = SENT`, `processedAt = Instant.now()`, `nextRetryAt = null` güncellenir (50. kayıtta hata çıkması ilk 49'unu geri almaz / mükerrer gönderime yol açmaz).
   - **Exponential Backoff & Zehirli Mesaj Koruması:** Hata durumunda yine kayıt bazlı transaction'da `retryCount++`, `lastError` kaydedilir; `retryCount < 5` ise `nextRetryAt` üstel geri çekilme ile (`5s, 15s, 45s, 2dk, 5dk`) ileri atılır; `retryCount >= 5` ise zehirli kaydın kuyruğu tıkamasını önlemek için `OutboxStatus.FAILED` işaretlenir.
-- [ ] 4. **TDD Test Paketi:**
+- [x] 4. **TDD Test Paketi:**
   - `OutboxPublisherServiceTest` (Unit): `PENDING` $\rightarrow$ `SENT`, `priority DESC` öncelik sıralaması, `nextRetryAt` geleceğe ayarlı kayıtların erken çekilmemesi, hata anında `retryCount` artışı ve exponential backoff (`nextRetryAt`) hesabı, 5. hatada `FAILED` geçişi, tekil kayıt hata izolasyonu, bilinmeyen event tipinde fail-secure davranış ve dağıtık kilit alınamadığında atlanma testleri.
   - `OutboxKafkaIntegrationTest` (`@EmbeddedKafka`): Outbox kaydının poller tarafından doğru Kafka konusuna doğru partition key ve `X-Outbox-Event-Id` / `X-Event-Type` header'ları ile iletildiğinin doğrulanması.
 

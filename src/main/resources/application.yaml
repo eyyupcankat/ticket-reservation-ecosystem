@@ -30,6 +30,15 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       timeout: 3000ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
 
 springdoc:
   api-docs:
@@ -52,6 +61,14 @@ app:
   cache:
     events-ttl-minutes: ${CACHE_EVENTS_TTL_MINUTES:5}
     venues-ttl-minutes: ${CACHE_VENUES_TTL_MINUTES:10}
+  kafka:
+    topic:
+      partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+      replicas: ${KAFKA_TOPIC_REPLICAS:1}
+  outbox:
+    batch-size: 100
+    max-retries: 5
+    send-timeout-seconds: 5
 
 iyzico:
   mode: ${IYZICO_MODE:mock}

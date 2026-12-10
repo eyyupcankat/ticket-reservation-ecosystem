@@ -20,6 +20,10 @@ spring:
   data:
     mongodb:
       uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+  kafka:
+    admin:
+      auto-create: false
+      fail-fast: false
 
 jwt:
   secret-key: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
@@ -29,6 +33,14 @@ jwt:
 app:
   cors:
     allowed-origins: http://localhost:3000,http://localhost:5173
+  kafka:
+    topic:
+      partitions: 3
+      replicas: 1
+  outbox:
+    batch-size: 100
+    max-retries: 5
+    send-timeout-seconds: 5
 
 iyzico:
   mode: mock

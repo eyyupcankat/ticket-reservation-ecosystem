@@ -110,7 +110,13 @@ public enum MessageType {
 
     // 8xxx - Event Reporting & Fraud Prevention
     EVENT_ALREADY_REPORTED("8000", "You have already reported event with id '%s'.", HttpStatus.CONFLICT),
-    REPORT_NOT_FOUND("8001", "Report with id '%s' was not found.", HttpStatus.NOT_FOUND);
+    REPORT_NOT_FOUND("8001", "Report with id '%s' was not found.", HttpStatus.NOT_FOUND),
+
+    // 9xxx - Outbox & Messaging
+    UNKNOWN_OUTBOX_EVENT_TYPE("9000", "Unknown or unsupported outbox event type: '%s'.",
+            HttpStatus.INTERNAL_SERVER_ERROR),
+    KAFKA_PUBLISH_FAILED("9001", "Failed to publish outbox event '%s' to Kafka topic '%s': %s",
+            HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;
     private final String message;
