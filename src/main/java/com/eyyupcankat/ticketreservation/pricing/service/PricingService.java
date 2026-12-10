@@ -44,5 +44,21 @@ public interface PricingService {
      * @return hesaplanan koltuk fiyatı
      */
     BigDecimal calculateSeatPrice(UUID seatId, PricingStrategyType strategyType, LocalDateTime purchaseTime);
+
+    /**
+     * İstemciden strateji veya fiyat bilgisi almaksızın, sunucu tarafında güncel piyasa koşullarına
+     * göre uygun fiyatlandırma stratejisini otomatik seçerek koltuğun nihai dinamik fiyatını hesaplar.
+     *
+     * <p><b>Strateji Öncelik Sırası (Sunucu Tarafı Güvenli Seçim):</b>
+     * <ol>
+     *   <li>Salon doluluk oranı talep patlaması eşiğini ({@code > %80}) aşıyorsa {@link PricingStrategyType#DEMAND_SURGE}</li>
+     *   <li>Aksi halde etkinliğe kalan gün sayısı erken rezervasyon eşiğini ({@code > 30 gün}) aşıyorsa {@link PricingStrategyType#EARLY_BIRD}</li>
+     *   <li>Diğer tüm durumlarda {@link PricingStrategyType#STANDARD}</li>
+     * </ol>
+     *
+     * @param seatId dinamik fiyatı hesaplanacak koltuğun UUID kimliği
+     * @return sunucu tarafında seçilen strateji ile hesaplanmış nihai bilet fiyatı (BigDecimal, scale 2)
+     */
+    BigDecimal calculateDynamicSeatPrice(UUID seatId);
 }
 

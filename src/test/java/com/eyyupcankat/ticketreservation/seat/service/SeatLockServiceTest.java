@@ -462,6 +462,60 @@ class SeatLockServiceTest {
     }
 
     @Nested
+    @DisplayName("Extend Hold Key Tests (Payment Grace Window Redis TTL Sync)")
+    class ExtendHoldKeyTests {
+
+        @Test
+        @DisplayName("GIVEN Valid seatId, userId and positive ttlSeconds WHEN extendHoldKey called THEN updates hold bucket with new Duration")
+        void extendHoldKey_WhenParamsValid_ShouldUpdateHoldBucketTtl() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+
+            seatLockService.extendHoldKey(seatId, userId, 120L);
+
+            verify(redissonClient).getBucket("hold:seat:" + seatId);
+            verify(rBucket).set(eq(userId.toString()), eq(Duration.ofSeconds(120L)));
+        }
+
+        @Test
+        @DisplayName("GIVEN Null seatId, null userId, or non-positive ttlSeconds WHEN extendHoldKey called THEN throws INVALID_LOCK_PARAMETER")
+        void extendHoldKey_WhenParamsInvalid_ShouldThrowInvalidLockParameter() {
+            assertThatThrownBy(() -> seatLockService.extendHoldKey(null, userId, 120L))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.INVALID_LOCK_PARAMETER);
+
+            assertThatThrownBy(() -> seatLockService.extendHoldKey(seatId, null, 120L))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.INVALID_LOCK_PARAMETER);
+
+            assertThatThrownBy(() -> seatLockService.extendHoldKey(seatId, userId, 0L))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.INVALID_LOCK_PARAMETER);
+
+            assertThatThrownBy(() -> seatLockService.extendHoldKey(seatId, userId, -10L))
+                    .isInstanceOf(BaseException.class)
+                    .extracting(e -> ((BaseException) e).getMessageType())
+                    .isEqualTo(MessageType.INVALID_LOCK_PARAMETER);
+
+            verify(redissonClient, never()).getBucket(anyString());
+        }
+
+        @Test
+        @DisplayName("GIVEN Redis outage WHEN extendHoldKey called THEN propagates RedisException (Fail-Closed)")
+        void extendHoldKey_WhenRedisFails_ShouldPropagateRedisException() {
+            given(redissonClient.<String>getBucket("hold:seat:" + seatId)).willReturn(rBucket);
+            org.mockito.Mockito.doThrow(new RedisException("Redis write timeout"))
+                    .when(rBucket).set(eq(userId.toString()), eq(Duration.ofSeconds(120L)));
+
+            assertThatThrownBy(() -> seatLockService.extendHoldKey(seatId, userId, 120L))
+                    .isInstanceOf(RedisException.class)
+                    .hasMessageContaining("Redis write timeout");
+        }
+    }
+
+    @Nested
     @DisplayName("Release Expired Locks Tests (Scheduler Pageable Batching)")
     class ReleaseExpiredLocksTests {
 

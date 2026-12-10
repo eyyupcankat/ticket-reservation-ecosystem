@@ -250,6 +250,7 @@ class SecurityRbacTest {
                                 .userId(UUID.randomUUID())
                                 .seatId(UUID.randomUUID())
                                 .eventId(UUID.randomUUID())
+                                .cardToken("tok_test_card_123")
                                 .build();
 
                 mockMvc.perform(post("/api/v1/tickets")
@@ -565,6 +566,7 @@ class SecurityRbacTest {
                                 .userId(UUID.randomUUID())
                                 .seatId(UUID.randomUUID())
                                 .eventId(UUID.randomUUID())
+                                .cardToken("tok_test_card_123")
                                 .build();
 
                 TicketResponseDto responseDto = TicketResponseDto.builder()

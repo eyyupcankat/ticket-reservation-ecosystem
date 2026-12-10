@@ -42,7 +42,17 @@ public class Ticket extends BaseEntity {
     @Column(name = "purchase_price", nullable = false)
     private BigDecimal purchasePrice;
 
-    @Column(name = "qr_code_hash", nullable = false, unique = true)
+    /**
+     * Etkinlik girişinde (turnike) doğrulama için kullanılan kriptografik QR kod hash'i.
+     *
+     * <p><b>3 Fazlı Satın Alma Saga'sı ve Nullable Tasarım (V12):</b>
+     * Faz 1'de oluşturulan {@code PENDING} biletlerde henüz ödeme alınmadığı için {@code null} bırakılır;
+     * yalnızca Faz 3a'da ödeme onaylandıktan sonra üretilir. Benzersizlik kısıtı JPA {@code unique = true}
+     * yerine Flyway V12 göçündeki {@code uk_tickets_qr_code_hash} Partial Unique Index'i
+     * ({@code WHERE qr_code_hash IS NOT NULL}) tarafından veritabanı seviyesinde yönetilir.
+     */
+    // V12 partial unique index (WHERE qr_code_hash IS NOT NULL) tekilliği yönettiği için nullable=false/unique=true kaldırıldı.
+    @Column(name = "qr_code_hash")
     private String qrCodeHash;
 
     @Column(name = "payment_trans_id")

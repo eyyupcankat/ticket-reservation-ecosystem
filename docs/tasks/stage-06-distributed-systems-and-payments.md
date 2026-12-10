@@ -145,7 +145,7 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
 ---
 
 ### Görev 6.5a: Satın Alma Saga Orchestrator (Kısa Kilitli 3 Fazlı Satın Alma & Zombi `PENDING` Temizleyici)
-- [ ] 1. **Satın Alma Saga Orkestrasyonu (`OrderSagaOrchestrator`) & Enum Hazırlığı:**
+- [x] 1. **Satın Alma Saga Orkestrasyonu (`OrderSagaOrchestrator`) & Enum Hazırlığı:**
   - **Enum Hazırlığı (6.5b/6.6/6.8 Bağımlılık Temizliği):** `TicketStatus` enum'ına `USED` (ve eksikse `REFUND_PENDING`, `REFUNDED`, `REFUND_FAILED`) durumları bu görevde eklenir; böylece 6.5b, 6.6 ve 6.8 geriye dönük bağımlı olmaz.
   - **Kritik Mimari Kural (Zero Lock/Tx Starvation):** Dış İyzico HTTP çağrısı (`charge` ve kompanzasyon `refund` dahil) boyunca **ne PostgreSQL `@Transactional` ne de Redisson `lock:seat:{seatId}` mutex'i açık tutulur**.
   - **Faz 1 — Rezervasyon, KYC, Komisyon, Hold Toleransı & `PENDING` Bilet (Kısa Mutex + Kısa Tx, ~20 ms):**
@@ -164,10 +164,10 @@ Bu aşamada görevler **bağımlılık grafiğine göre** (Ödeme/KYC $\rightarr
   - **Faz 3b — Telafi / Rollback (Lock & Transaction Dışı Kompanzasyon):**
     - *Ödeme Başarısız:* Kısa mutex + Tx ile `PENDING` bilet `CANCELLED` yapılır (Partial Unique Index serbest kalır, koltuk kilit süresi geçmediyse kullanıcı yeniden deneyebilir).
     - *Ödeme Başarılı Ancak Faz 3a Kilit Düşmüş/Başkasına Geçmiş veya DB Finalize Çökmüş:* Hayalet çekimi önlemek için **Redisson mutex ve DB transaction tamamen bırakıldıktan sonra** dış HTTP **`PaymentService.refund(paymentTransId)`** kompanzasyonu tetiklenir; ardından kısa DB transaction'ında bilet `CANCELLED` işaretlenir. İade telafisi de başarısız olursa kritik alarm + `OutboxEvent("PaymentCompensationFailedEvent")` (`payment-compensation-failed` topiği) kaydı bırakılır.
-- [ ] 2. **Zombi `PENDING` Bilet Temizleyici (`StalePendingTicketScheduler` — Ghost Charge Korumalı):**
+- [x] 2. **Zombi `PENDING` Bilet Temizleyici (`StalePendingTicketScheduler` — Ghost Charge Korumalı):**
   - Faz 2 sırasında uygulama çökmesi (OOMKill / restart) sonucu sahipsiz kalan `PENDING` biletlerin `uk_tickets_active_seat` Partial Unique Index'ini sonsuza kadar bloke etmesini önlemek için leader-only dağıtık kilit (`lock:scheduler:stale-pending-tickets`) + pagination drift ve poison-pill kilitlenmesini önleyen **Keyset Pagination** (`WHERE status = 'PENDING' AND created_at < :cutoff AND id > :lastId ORDER BY id ASC`, `Limit.of(200)`) ile `created_at < NOW() - 15 dk` olan `PENDING` biletler `CANCELLED` statüsüne çekilir.
   - **Hayalet Çekim (Ghost Charge) Görünürlüğü:** Pod İyzico'dan `200 OK` alıp Faz 3a'dan hemen önce çökmüş olabileceği için yalnızca `log.error` bırakılmaz; her temizlenen zombi `PENDING` bilet için **aynı kısa transaction içinde** `ticketId` (`conversationId`) bilgisini içeren `OutboxEvent("PaymentCompensationFailedEvent")` admin mutabakat alarmı üretilir.
-- [ ] 3. **TDD Test Paketi:**
+- [x] 3. **TDD Test Paketi:**
   - `OrderSagaOrchestratorTest` (Unit): Mutlu yol (Faz 1 KYC + %10/%90 komisyon + <2 dk kalan hold uzatma $\rightarrow$ mutex serbest $\rightarrow$ Faz 2 `subMerchantKey`/`subMerchantPrice`/`conversationId=ticketId` iletimi $\rightarrow$ Faz 3a kriptografik `qr_code_hash` + `OutboxEvent`), KYC'siz organizatör reddi (`409`), `uk_tickets_active_seat` çakışmasında `409 TICKET_PURCHASE_IN_PROGRESS`, ödeme reddi telafisi (`PENDING` $\rightarrow$ `CANCELLED`), Faz 2 sırasında kilit düşmesi/başkasına geçmesi ve Faz 3a DB hatasında **mutex/tx bırakıldıktan sonra** otomatik `PaymentService.refund` kompanzasyonu ve kompanzasyon hatasında `PaymentCompensationFailedEvent` yazımı.
   - `StalePendingTicketSchedulerTest`: Keyset pagination ile 15 dakikayı aşan zombi `PENDING` biletlerin `CANCELLED` yapılması + aynı transaction'da `PaymentCompensationFailedEvent` Outbox alarmı üretilmesi, yeni `PENDING` biletlerin korunması ve dağıtık kilit testi.
   - `TicketServicePurchaseTest` ve `TicketControllerTest` güncellemeleri.

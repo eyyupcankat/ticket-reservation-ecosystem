@@ -159,6 +159,47 @@ class TicketPartialUniqueIndexTest {
                 .hasMessageContaining("uk_tickets_active_seat");
     }
 
+    @Test
+    @DisplayName("Farklı koltuklarda qrCodeHash null olan birden fazla PENDING bilet V12 kısmi benzersiz indeksi ile izin verilmelidir")
+    void shouldAllowMultiplePendingTicketsWithNullQrCodeHashOnDifferentSeats() {
+        // Given
+        Seat secondSeat = Seat.builder()
+                .eventId(event.getId())
+                .seatCode("VIP-2")
+                .price(new BigDecimal("450.00"))
+                .status(SeatStatus.AVAILABLE)
+                .build();
+        entityManager.persistAndFlush(secondSeat);
+
+        Ticket firstPending = Ticket.builder()
+                .userId(buyer.getId())
+                .seatId(seat.getId())
+                .eventId(event.getId())
+                .purchasePrice(new BigDecimal("450.00"))
+                .qrCodeHash(null)
+                .status(TicketStatus.PENDING)
+                .build();
+
+        Ticket secondPending = Ticket.builder()
+                .userId(buyer.getId())
+                .seatId(secondSeat.getId())
+                .eventId(event.getId())
+                .purchasePrice(new BigDecimal("450.00"))
+                .qrCodeHash(null)
+                .status(TicketStatus.PENDING)
+                .build();
+
+        // When
+        Ticket savedFirst = ticketRepository.saveAndFlush(firstPending);
+        Ticket savedSecond = ticketRepository.saveAndFlush(secondPending);
+
+        // Then
+        assertThat(savedFirst.getId()).isNotNull();
+        assertThat(savedFirst.getQrCodeHash()).isNull();
+        assertThat(savedSecond.getId()).isNotNull();
+        assertThat(savedSecond.getQrCodeHash()).isNull();
+    }
+
     private Ticket buildTicket(TicketStatus status) {
         return Ticket.builder()
                 .userId(buyer.getId())

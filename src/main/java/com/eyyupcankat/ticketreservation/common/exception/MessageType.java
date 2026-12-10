@@ -98,6 +98,9 @@ public enum MessageType {
     SUB_MERCHANT_GATEWAY_UNAVAILABLE("5009",
             "Sub-merchant verification service is temporarily unavailable. Please try again later.",
             HttpStatus.SERVICE_UNAVAILABLE),
+    TICKET_PURCHASE_IN_PROGRESS("5010",
+            "A ticket purchase for seat '%s' is already in progress.",
+            HttpStatus.CONFLICT),
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),

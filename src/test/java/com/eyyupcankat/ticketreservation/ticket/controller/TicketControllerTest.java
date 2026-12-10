@@ -112,6 +112,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class))).willReturn(ticketResponseDto);
@@ -135,6 +136,7 @@ class TicketControllerTest {
                 .userId(null)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         mockMvc.perform(post("/api/v1/tickets")
@@ -153,6 +155,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(null)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         mockMvc.perform(post("/api/v1/tickets")
@@ -169,6 +172,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(null)
+                .cardToken("tok_test_card_123")
                 .build();
 
         mockMvc.perform(post("/api/v1/tickets")
@@ -179,12 +183,31 @@ class TicketControllerTest {
     }
 
     @Test
+    @DisplayName("POST /tickets: cardToken boş olduğunda 400 Bad Request döner")
+    void purchaseTicket_WithBlankCardToken_ShouldReturn400() throws Exception {
+        TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
+                .userId(userId)
+                .seatId(seatId)
+                .eventId(eventId)
+                .cardToken("   ")
+                .build();
+
+        mockMvc.perform(post("/api/v1/tickets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.message.cardToken").exists());
+    }
+
+    @Test
     @DisplayName("POST /tickets: Rezerve koltuk için 409 Conflict döner")
     void purchaseTicket_WhenSeatAlreadyReserved_ShouldReturn409() throws Exception {
         TicketPurchaseRequestDto request = TicketPurchaseRequestDto.builder()
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
@@ -205,6 +228,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
@@ -224,6 +248,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
@@ -244,6 +269,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))
@@ -264,6 +290,7 @@ class TicketControllerTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
                 .build();
 
         given(ticketService.purchaseTicket(any(TicketPurchaseRequestDto.class)))

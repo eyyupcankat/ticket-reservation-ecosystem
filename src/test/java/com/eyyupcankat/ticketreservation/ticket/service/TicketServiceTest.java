@@ -2,7 +2,6 @@ package com.eyyupcankat.ticketreservation.ticket.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
-import com.eyyupcankat.ticketreservation.common.lock.DistributedLockService;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
@@ -32,18 +31,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -75,10 +70,7 @@ class TicketServiceTest {
     private SecurityService securityService;
 
     @Mock
-    private DistributedLockService distributedLockService;
-
-    @Mock
-    private TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
+    private OrderSagaOrchestrator orderSagaOrchestrator;
 
     @Mock
     private SeatLockService seatLockService;
@@ -158,50 +150,33 @@ class TicketServiceTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
+                .currency("TRY")
                 .build();
     }
 
-    // ─── purchaseTicket (Orchestration) ───────────────────────────────────────────
+    // ─── purchaseTicket (OrderSagaOrchestrator Delegation) ────────────────────────
 
     @Test
-    @DisplayName("purchaseTicket: Dağıtık kilit altında delegate çalışır ve Redis hold key merkezi olarak temizlenir")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_ShouldExecuteUnderDistributedLockAndDeleteHoldKey() {
+    @DisplayName("purchaseTicket: 3 fazlı Saga orkestratörüne (OrderSagaOrchestrator) delege eder ve sonucu döner")
+    void purchaseTicket_ShouldDelegateToOrderSagaOrchestrator() {
         // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(true);
-        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
-        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
-                .willAnswer(invocation -> {
-                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
-                    return supplier.get();
-                });
-        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
-                .willReturn(ticketResponseDto);
+        given(orderSagaOrchestrator.purchaseTicket(purchaseRequestDto)).willReturn(ticketResponseDto);
 
         // WHEN
         TicketResponseDto result = ticketService.purchaseTicket(purchaseRequestDto);
 
         // THEN
-        assertThat(result).isNotNull();
+        assertThat(result).isSameAs(ticketResponseDto);
         assertThat(result.getStatus()).isEqualTo(TicketStatus.COMPLETED);
-        verify(distributedLockService).executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class));
-        verify(purchaseTransactionDelegate).executePurchaseTransaction(purchaseRequestDto, userId, false);
-        verify(seatLockService).evictHoldKey(seatId);
+        verify(orderSagaOrchestrator).purchaseTicket(purchaseRequestDto);
     }
 
     @Test
-    @DisplayName("purchaseTicket: Delegate hata fırlattığında Redis hold key silinmez")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenDelegateThrows_ShouldNotDeleteHoldKey() {
+    @DisplayName("purchaseTicket: Saga orkestratörü hata fırlattığında fail-secure olarak istisnayı aynen yukarı iletir")
+    void purchaseTicket_WhenOrchestratorThrows_ShouldPropagateException() {
         // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(true);
-        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
-        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
-                .willAnswer(invocation -> {
-                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
-                    return supplier.get();
-                });
-        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
+        given(orderSagaOrchestrator.purchaseTicket(purchaseRequestDto))
                 .willThrow(new BaseException(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE, "VIP-01", "AVAILABLE"));
 
         // WHEN + THEN
@@ -210,43 +185,7 @@ class TicketServiceTest {
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE));
 
-        verify(seatLockService, never()).evictHoldKey(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: seatId null olduğunda dağıtık kilit açılmadan INVALID_LOCK_PARAMETER fırlatılır")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenSeatIdNull_ShouldThrowInvalidLockParameter() {
-        // GIVEN
-        TicketPurchaseRequestDto invalidRequest = TicketPurchaseRequestDto.builder()
-                .userId(userId)
-                .seatId(null)
-                .eventId(eventId)
-                .build();
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(invalidRequest))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.INVALID_LOCK_PARAMETER));
-
-        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: Veritabanında olmayan seatId için dağıtık kilit açılmadan SEAT_NOT_FOUND fırlatılır")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenSeatDoesNotExist_ShouldThrowSeatNotFoundWithoutLocking() {
-        // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(false);
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.SEAT_NOT_FOUND));
-
-        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
+        verify(orderSagaOrchestrator).purchaseTicket(purchaseRequestDto);
     }
 
     // ─── getTicketById ────────────────────────────────────────────────────────────

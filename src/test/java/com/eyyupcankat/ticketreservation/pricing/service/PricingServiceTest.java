@@ -180,5 +180,70 @@ class PricingServiceTest {
                 .extracting("messageType")
                 .isEqualTo(MessageType.DATA_INTEGRITY_VIOLATION);
     }
+
+    // ─── calculateDynamicSeatPrice (Server-Side Auto Strategy Selection) ─────────
+
+    @Test
+    @DisplayName("calculateDynamicSeatPrice: Doluluk > %80 olduğunda (etkinlik >30 gün uzakta olsa bile) DEMAND_SURGE seçilir")
+    void calculateDynamicSeatPrice_WhenOccupancyAbove80Percent_ShouldSelectDemandSurgeWithPriority() {
+        // GIVEN: Etkinlik 40 gün sonra (EARLY_BIRD koşulunu da sağlar) ancak doluluk %85 (> %80)
+        event.setDate(LocalDateTime.now().plusDays(40));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seat));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(event));
+        given(seatRepository.countByEventId(eventId)).willReturn(100L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.SOLD)).willReturn(80L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.LOCKED)).willReturn(5L);
+
+        // WHEN
+        BigDecimal price = pricingService.calculateDynamicSeatPrice(seatId);
+
+        // THEN: 100.00 * 1.25 = 125.00 (DEMAND_SURGE)
+        assertThat(price).isEqualByComparingTo(new BigDecimal("125.00"));
+    }
+
+    @Test
+    @DisplayName("calculateDynamicSeatPrice: Doluluk <= %80 ve etkinlik >30 gün uzaktaysa EARLY_BIRD seçilir")
+    void calculateDynamicSeatPrice_WhenOccupancyNormalAndEventOver30Days_ShouldSelectEarlyBird() {
+        // GIVEN: Doluluk %20, etkinlik 45 gün sonra
+        event.setDate(LocalDateTime.now().plusDays(45));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seat));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(event));
+        given(seatRepository.countByEventId(eventId)).willReturn(100L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.SOLD)).willReturn(15L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.LOCKED)).willReturn(5L);
+
+        // WHEN
+        BigDecimal price = pricingService.calculateDynamicSeatPrice(seatId);
+
+        // THEN: 100.00 * 0.80 = 80.00 (EARLY_BIRD)
+        assertThat(price).isEqualByComparingTo(new BigDecimal("80.00"));
+    }
+
+    @Test
+    @DisplayName("calculateDynamicSeatPrice: Doluluk <= %80 ve etkinlik <=30 gün içindeyse STANDARD seçilir")
+    void calculateDynamicSeatPrice_WhenOccupancyNormalAndEventWithin30Days_ShouldSelectStandard() {
+        // GIVEN: Doluluk %50, etkinlik 10 gün sonra
+        event.setDate(LocalDateTime.now().plusDays(10));
+        given(seatRepository.findById(seatId)).willReturn(Optional.of(seat));
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(event));
+        given(seatRepository.countByEventId(eventId)).willReturn(100L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.SOLD)).willReturn(40L);
+        given(seatRepository.countByEventIdAndStatus(eventId, SeatStatus.LOCKED)).willReturn(10L);
+
+        // WHEN
+        BigDecimal price = pricingService.calculateDynamicSeatPrice(seatId);
+
+        // THEN: 100.00 (STANDARD)
+        assertThat(price).isEqualByComparingTo(new BigDecimal("100.00"));
+    }
+
+    @Test
+    @DisplayName("calculateDynamicSeatPrice: seatId null olduğunda DATA_INTEGRITY_VIOLATION fırlatılır")
+    void calculateDynamicSeatPrice_WhenSeatIdNull_ShouldThrowDataIntegrityViolation() {
+        assertThatThrownBy(() -> pricingService.calculateDynamicSeatPrice(null))
+                .isInstanceOf(BaseException.class)
+                .extracting("messageType")
+                .isEqualTo(MessageType.DATA_INTEGRITY_VIOLATION);
+    }
 }
 
