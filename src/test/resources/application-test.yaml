@@ -2,7 +2,7 @@ spring:
   datasource:
     url: ${POSTGRES_TEST_URL:jdbc:postgresql://localhost:5432/ticketdb_test?reWriteBatchedInserts=true}
     username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:postgres123}
+    password: ${POSTGRES_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   jpa:
     open-in-view: false
@@ -14,19 +14,20 @@ spring:
     baseline-on-migrate: true
     locations: classpath:db/migration
   mongodb:
-    uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+    uri: ${MONGO_TEST_URI:${MONGO_URI:}}
     representation:
       uuid: standard
   data:
     mongodb:
-      uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+      uri: ${MONGO_TEST_URI:${MONGO_URI:}}
   kafka:
     admin:
       auto-create: false
       fail-fast: false
 
 jwt:
-  secret-key: 404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970
+  # Test-only fallback secret so unit/slice tests run cleanly without requiring a local .env file
+  secret-key: ${JWT_TEST_SECRET_KEY:${JWT_SECRET_KEY:dGVzdC1vbmx5LWp3dC1zZWNyZXQta2V5LWF0LWxlYXN0LTI1Ni1iaXRzLWxvbmc=}}
   expiration-ms: 900000
   refresh-expiration-ms: 86400000
 

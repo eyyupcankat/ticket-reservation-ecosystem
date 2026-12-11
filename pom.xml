@@ -11,21 +11,8 @@
 	<groupId>ticket-reservation</groupId>
 	<artifactId>demo</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
+	<name>Ticket Reservation Ecosystem</name>
+	<description>High-Concurrency Enterprise Ticket Reservation Backend (Spring Boot 4, PostgreSQL, MongoDB, Redis, Apache Kafka)</description>
 	<properties>
 		<java.version>25</java.version>
 		<org.mapstruct.version>1.6.3</org.mapstruct.version>

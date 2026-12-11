@@ -14,10 +14,11 @@ target/
 .sts4-cache
 
 ### IntelliJ IDEA ###
-.idea
+.idea/
 *.iws
 *.iml
 *.ipr
+out/
 
 ### NetBeans ###
 /nbproject/private/
@@ -32,7 +33,28 @@ build/
 ### VS Code ###
 .vscode/
 
-### Environment Files ###
+### Environment & Secrets ###
 .env
-.env.local
-*.properties
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+id_rsa
+id_rsa.pub
+
+### Logs & Temporary Files ###
+*.log
+logs/
+*.tmp
+*.swp
+*.swo
+*~
+
+### Local AI / Tooling Configs ###
+.claude/
+
+### OS Artifacts ###
+.DS_Store
+Thumbs.db

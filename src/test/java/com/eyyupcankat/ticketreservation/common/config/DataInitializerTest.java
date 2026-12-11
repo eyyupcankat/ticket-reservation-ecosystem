@@ -18,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.UUID;
@@ -67,6 +68,8 @@ class DataInitializerTest {
     @DisplayName("run: Veritabanında admin yoksa tüm dev verilerini eksiksiz tohumlar")
     void shouldSeedAllDataWhenDatabaseIsEmpty() {
         // GIVEN
+        ReflectionTestUtils.setField(dataInitializer, "devAdminPassword", "test-admin-pass");
+        ReflectionTestUtils.setField(dataInitializer, "devOrganizerPassword", "test-org-pass");
         given(userRepository.existsByEmailIgnoreCase("admin@ticketreservation.com")).willReturn(false);
         given(passwordEncoder.encode(any())).willReturn("$2a$12$hashedPassword");
 
@@ -135,6 +138,25 @@ class DataInitializerTest {
         dataInitializer.run();
 
         // THEN: Hiçbir repository'nin save metodu çağrılmamalıdır
+        verify(userRepository, never()).saveAll(any());
+        verify(venueRepository, never()).save(any());
+        verify(venueRepository, never()).saveAll(any());
+        verify(mongoVenueMapRepository, never()).save(any());
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("run: Geliştirme tohumlama parolaları eksikse fail-secure olarak tohumlamayı atlar")
+    void shouldSkipSeedingWhenDevSeedPasswordsAreMissing() {
+        // GIVEN: Admin yok ancak seed parolaları ortam değişkeninden enjekte edilmemiş
+        given(userRepository.existsByEmailIgnoreCase("admin@ticketreservation.com")).willReturn(false);
+        ReflectionTestUtils.setField(dataInitializer, "devAdminPassword", "");
+        ReflectionTestUtils.setField(dataInitializer, "devOrganizerPassword", "test-org-pass");
+
+        // WHEN
+        dataInitializer.run();
+
+        // THEN: Hiçbir repository'ye yazma yapılmaz
         verify(userRepository, never()).saveAll(any());
         verify(venueRepository, never()).save(any());
         verify(venueRepository, never()).saveAll(any());

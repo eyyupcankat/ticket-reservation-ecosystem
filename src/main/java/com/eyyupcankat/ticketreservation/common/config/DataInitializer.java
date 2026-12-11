@@ -14,6 +14,7 @@ import com.eyyupcankat.ticketreservation.venue.repository.MongoVenueMapRepositor
 import com.eyyupcankat.ticketreservation.venue.repository.VenueRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,9 @@ import java.util.Map;
  * <p>İş Kuralları ve Mimarisi:
  * - Yalnızca {@code @Profile("dev")} aktif olduğunda devreye girer.
  * - İdempotent: Admin kullanıcısı veritabanında zaten varsa tohumlama tekrarlanmaz (mükerrer kayıt engeli).
+ * - Güvenli Kimlik Enjeksiyonu: Geliştirme ortamı başlangıç parolaları kaynak koda gömülmez;
+ *   {@code DEV_SEED_ADMIN_PASSWORD} ve {@code DEV_SEED_ORGANIZER_PASSWORD} ortam değişkenlerinden enjekte edilir.
+ *   Bu değişkenler tanımlı değilse tohumlama fail-secure yaklaşımla atlanır.
  * - Polyglot Persistence: İlişkisel veriler (User, Venue, Event) PostgreSQL'e,
  *   büyük salon krokisi ise MongoDB'ye kaydedilir.
  * - Tohumlanan Veriler:
@@ -50,6 +54,14 @@ public class DataInitializer implements CommandLineRunner {
     private final MongoVenueMapRepository mongoVenueMapRepository;
     private final PasswordEncoder passwordEncoder;
 
+    // Parolalar final değildir; @RequiredArgsConstructor imzasını ve Mockito @InjectMocks yapısını bozmadan
+    // @Value ile Spring ortam değişkenlerinden (.env) enjekte edilir.
+    @Value("${app.seed.admin-password:}")
+    private String devAdminPassword;
+
+    @Value("${app.seed.organizer-password:}")
+    private String devOrganizerPassword;
+
     @Override
     public void run(String... args) {
         log.info("Checking if development data seeding is required...");
@@ -59,19 +71,26 @@ public class DataInitializer implements CommandLineRunner {
             return;
         }
 
+        // Hassas gelistirme parolalari kod icine gomulmez; .env uzerinden tanimlanmamissa tohumlama guvenli sekilde atlanir.
+        if (devAdminPassword == null || devAdminPassword.isBlank()
+                || devOrganizerPassword == null || devOrganizerPassword.isBlank()) {
+            log.warn("DEV_SEED_ADMIN_PASSWORD or DEV_SEED_ORGANIZER_PASSWORD is not configured. Skipping development data seeding.");
+            return;
+        }
+
         log.info("Starting development data seeding for 'dev' profile...");
 
         // 1. Kullanıcılar (1 Admin, 2 Organizatör) - Parolalar BCrypt ile hash'lenir
         User admin = User.builder()
                 .email("admin@ticketreservation.com")
-                .password(passwordEncoder.encode("admin123"))
+                .password(passwordEncoder.encode(devAdminPassword))
                 .role(Role.ADMIN)
                 .isVerified(true)
                 .build();
 
         User verifiedOrganizer = User.builder()
                 .email("organizer1@ticketreservation.com")
-                .password(passwordEncoder.encode("org123"))
+                .password(passwordEncoder.encode(devOrganizerPassword))
                 .role(Role.ORGANIZER)
                 .isVerified(true)
                 .subMerchantKey("mock-sub-merchant-organizer1")
@@ -82,7 +101,7 @@ public class DataInitializer implements CommandLineRunner {
 
         User unverifiedOrganizer = User.builder()
                 .email("organizer2@ticketreservation.com")
-                .password(passwordEncoder.encode("org123"))
+                .password(passwordEncoder.encode(devOrganizerPassword))
                 .role(Role.ORGANIZER)
                 .isVerified(false)
                 .build();
