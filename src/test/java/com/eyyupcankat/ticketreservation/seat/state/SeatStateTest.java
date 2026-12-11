@@ -78,6 +78,15 @@ class SeatStateTest {
                     .extracting("messageType")
                     .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);
         }
+
+        @Test
+        @DisplayName("GIVEN Available seat WHEN releaseForRefund called THEN throw BaseException (Fail-Secure)")
+        void shouldThrowExceptionWhenReleaseForRefundCalledOnAvailable() {
+            assertThatThrownBy(() -> seat.releaseForRefund())
+                    .isInstanceOf(BaseException.class)
+                    .extracting("messageType")
+                    .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);
+        }
     }
 
     @Nested
@@ -131,6 +140,15 @@ class SeatStateTest {
                     .extracting("messageType")
                     .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);
         }
+
+        @Test
+        @DisplayName("GIVEN Locked seat WHEN releaseForRefund called THEN throw BaseException (Fail-Secure)")
+        void shouldThrowExceptionWhenReleaseForRefundCalledOnLocked() {
+            assertThatThrownBy(() -> seat.releaseForRefund())
+                    .isInstanceOf(BaseException.class)
+                    .extracting("messageType")
+                    .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);
+        }
     }
 
     @Nested
@@ -141,6 +159,20 @@ class SeatStateTest {
         void setSeatToSold() {
             seat.lock();
             seat.sell();
+        }
+
+        @Test
+        @DisplayName("GIVEN Sold seat WHEN releaseForRefund called THEN status should transition to AVAILABLE and clear lock metadata")
+        void shouldTransitionToAvailableWhenReleaseForRefundCalledOnSold() {
+            seat.setLockedBy(UUID.randomUUID());
+            seat.setLockExpiresAt(java.time.Instant.now().plusSeconds(300));
+
+            seat.releaseForRefund();
+
+            assertThat(seat.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
+            assertThat(seat.getState()).isInstanceOf(AvailableSeatState.class);
+            assertThat(seat.getLockedBy()).isNull();
+            assertThat(seat.getLockExpiresAt()).isNull();
         }
 
         @Test
@@ -237,6 +269,15 @@ class SeatStateTest {
         @DisplayName("GIVEN Blocked seat WHEN block called again THEN throw BaseException")
         void shouldThrowExceptionWhenBlockCalledAgainOnBlocked() {
             assertThatThrownBy(() -> seat.block())
+                    .isInstanceOf(BaseException.class)
+                    .extracting("messageType")
+                    .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);
+        }
+
+        @Test
+        @DisplayName("GIVEN Blocked seat WHEN releaseForRefund called THEN throw BaseException (Fail-Secure)")
+        void shouldThrowExceptionWhenReleaseForRefundCalledOnBlocked() {
+            assertThatThrownBy(() -> seat.releaseForRefund())
                     .isInstanceOf(BaseException.class)
                     .extracting("messageType")
                     .isEqualTo(MessageType.INVALID_SEAT_STATE_TRANSITION);

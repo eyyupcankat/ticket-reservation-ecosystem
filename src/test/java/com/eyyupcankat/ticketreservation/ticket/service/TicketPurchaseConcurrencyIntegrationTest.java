@@ -114,6 +114,7 @@ class TicketPurchaseConcurrencyIntegrationTest {
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
+                .subMerchantKey("sub-merchant-conc-" + suffix)
                 .build());
         createdOrganizerId = organizer.getId();
 
@@ -168,6 +169,7 @@ class TicketPurchaseConcurrencyIntegrationTest {
                 .userId(customer.getId())
                 .eventId(createdEventId)
                 .seatId(seat.getId())
+                .cardToken("tok_test_card_123")
                 .build();
 
         CountDownLatch readyLatch = new CountDownLatch(2);

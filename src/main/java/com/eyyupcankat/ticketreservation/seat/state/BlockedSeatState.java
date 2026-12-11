@@ -12,8 +12,9 @@ import lombok.extern.slf4j.Slf4j;
  * <p><b>İşleyiş ve Geçiş Kuralları:</b>
  * <ul>
  *   <li>{@link #unblock(Seat)}: Bloke idari olarak kaldırıldığında koltuk tekrar müsait duruma geçer → {@link AvailableSeatState}.</li>
- *   <li>Geçersiz İşlemler: Bloke altındaki bir koltuk kilitlenemez, satılamaz, kilidi açılamaz veya tekrar bloke edilemez.
- *       Bu durumlarda fail-secure olarak {@link MessageType#INVALID_SEAT_STATE_TRANSITION} fırlatılır.</li>
+ *   <li>Geçersiz İşlemler: Bloke altındaki bir koltuk kilitlenemez, satılamaz, kilidi açılamaz, tekrar bloke
+ *       edilemez veya iade için serbest bırakılamaz. Bu durumlarda fail-secure olarak
+ *       {@link MessageType#INVALID_SEAT_STATE_TRANSITION} fırlatılır.</li>
  * </ul>
  */
 @Slf4j
@@ -47,6 +48,19 @@ public class BlockedSeatState implements SeatState {
     public void unblock(Seat seat) {
         log.info("Seat [id={}] unblocked, transitioning to AVAILABLE", seat.getId());
         seat.transitionTo(new AvailableSeatState());
+    }
+
+    /**
+     * İdari olarak bloke edilmiş bir koltuk için iade serbest bırakma işlemi geçersizdir;
+     * fail-secure olarak reddedilir.
+     *
+     * @param seat iade serbest bırakma denenmekte olan koltuk entity nesnesi
+     * @throws BaseException {@link MessageType#INVALID_SEAT_STATE_TRANSITION}
+     */
+    @Override
+    public void releaseForRefund(Seat seat) {
+        log.warn("Fail-Secure: Cannot release seat [id={}] for refund because it is currently BLOCKED", seat.getId());
+        throw new BaseException(MessageType.INVALID_SEAT_STATE_TRANSITION, getStatus(), SeatStatus.AVAILABLE);
     }
 
     @Override

@@ -1,6 +1,7 @@
 package com.eyyupcankat.ticketreservation.user.entity;
 
 import com.eyyupcankat.ticketreservation.common.entity.BaseEntity;
+import com.eyyupcankat.ticketreservation.payment.enums.SubMerchantType;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -56,4 +57,38 @@ public class User extends BaseEntity {
     @Builder.Default
     @Column(name = "is_suspended", nullable = false)
     private boolean isSuspended = false;
+
+    /**
+     * Ödeme sağlayıcısı (Iyzico Marketplace) tarafından organizatöre atanan benzersiz alt üye işyeri (Sub-Merchant) anahtarı.
+     * Bilet satışlarında hakediş yönlendirmesi için kullanılır; güvenlik amacıyla dış API yanıtlarında gizlenir.
+     */
+    @Column(name = "sub_merchant_key", unique = true)
+    private String subMerchantKey;
+
+    /**
+     * Organizatörün alt üye işyeri tüzel kişilik tipi (bireysel, şahıs şirketi veya sermaye şirketi).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "sub_merchant_type", length = 30)
+    private SubMerchantType subMerchantType;
+
+    /**
+     * KYC doğrulaması sırasında alınan kimlik veya vergi numarasının maskelenmiş gösterimi (örn. *******1234).
+     */
+    @Column(name = "identity_masked", length = 20)
+    private String identityMasked;
+
+    /**
+     * Organizatörün hakediş ödemelerinin aktarılacağı IBAN bilgisinin maskelenmiş gösterimi.
+     */
+    @Column(name = "iban_masked", length = 34)
+    private String ibanMasked;
+
+    /**
+     * Organizatörün hakediş (payout) ödemelerinin yönetici veya dolandırıcılık önleme mekanizması tarafından
+     * dondurulup dondurulmadığını belirtir.
+     */
+    @Builder.Default
+    @Column(name = "is_payout_frozen", nullable = false)
+    private boolean isPayoutFrozen = false;
 }

@@ -84,6 +84,32 @@ public enum MessageType {
     // 5xxx – Ticket & Payment
     TICKET_NOT_FOUND("5000", "Ticket with %s '%s' was not found.", HttpStatus.NOT_FOUND),
     PAYMENT_FAILED("5001", "Payment processing failed for ticket '%s'. Reason: %s.", HttpStatus.BAD_REQUEST),
+    PAYMENT_GATEWAY_UNAVAILABLE("5002", "Payment gateway is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    PAYMENT_REJECTED("5003", "Payment was rejected by the payment gateway: %s", HttpStatus.BAD_REQUEST),
+    REFUND_GATEWAY_UNAVAILABLE("5004", "Refund service is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    INVALID_PAYMENT_REQUEST("5005", "Invalid payment request: %s", HttpStatus.BAD_REQUEST),
+    SUB_MERCHANT_ALREADY_REGISTERED("5006", "Organizer already has a registered sub-merchant account.",
+            HttpStatus.CONFLICT),
+    SUB_MERCHANT_VERIFICATION_FAILED("5007", "Sub-merchant KYC verification failed: %s", HttpStatus.BAD_REQUEST),
+    ORGANIZER_KYC_REQUIRED("5008",
+            "Organizer must complete sub-merchant KYC onboarding before ticket sales.", HttpStatus.CONFLICT),
+    SUB_MERCHANT_GATEWAY_UNAVAILABLE("5009",
+            "Sub-merchant verification service is temporarily unavailable. Please try again later.",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    TICKET_PURCHASE_IN_PROGRESS("5010",
+            "A ticket purchase for seat '%s' is already in progress.",
+            HttpStatus.CONFLICT),
+    TICKET_NOT_ELIGIBLE_FOR_REFUND("5011",
+            "Ticket '%s' is not eligible for refund. Current status: %s.",
+            HttpStatus.CONFLICT),
+    TICKET_PAYOUT_ALREADY_APPROVED("5012",
+            "Ticket '%s' cannot be refunded because organizer payout is not HELD (current payout status: %s).",
+            HttpStatus.CONFLICT),
+    EVENT_NOT_ELIGIBLE_FOR_REFUND("5013",
+            "Ticket refund is not allowed for event '%s': %s.",
+            HttpStatus.CONFLICT),
 
     // 6xxx - Venue & SeatMap
     VENUE_NOT_FOUND("6000", "Venue with %s '%s' was not found.", HttpStatus.NOT_FOUND),
@@ -96,7 +122,16 @@ public enum MessageType {
 
     // 8xxx - Event Reporting & Fraud Prevention
     EVENT_ALREADY_REPORTED("8000", "You have already reported event with id '%s'.", HttpStatus.CONFLICT),
-    REPORT_NOT_FOUND("8001", "Report with id '%s' was not found.", HttpStatus.NOT_FOUND);
+    REPORT_NOT_FOUND("8001", "Report with id '%s' was not found.", HttpStatus.NOT_FOUND),
+
+    // 9xxx - Outbox & Messaging
+    UNKNOWN_OUTBOX_EVENT_TYPE("9000", "Unknown or unsupported outbox event type: '%s'.",
+            HttpStatus.INTERNAL_SERVER_ERROR),
+    KAFKA_PUBLISH_FAILED("9001", "Failed to publish outbox event '%s' to Kafka topic '%s': %s",
+            HttpStatus.SERVICE_UNAVAILABLE),
+    INVALID_KAFKA_MESSAGE("9002", "Invalid or malformed Kafka message: %s", HttpStatus.BAD_REQUEST),
+    KAFKA_IDEMPOTENCY_UNAVAILABLE("9003", "Kafka consumer idempotency store is unavailable: %s",
+            HttpStatus.SERVICE_UNAVAILABLE);
 
     private final String code;
     private final String message;

@@ -173,6 +173,43 @@ public class SeatLockServiceImpl implements SeatLockService {
     }
 
     /**
+     * Belirtilen koltuğa ait Redis geçici kilit anahtarını ({@code hold:seat:{seatId}})
+     * verilen kullanıcı ve yeni TTL süresiyle atomik olarak yeniler.
+     *
+     * <p><b>İş Akışı ve Fail-Closed Tasarımı:</b>
+     * <ol>
+     *   <li>{@code seatId}, {@code userId} null ise veya {@code ttlSeconds <= 0} ise
+     *       {@link MessageType#INVALID_LOCK_PARAMETER} istisnası fırlatılır.</li>
+     *   <li>{@code hold:seat:{seatId}} bucket'ına {@code userId.toString()} değeri
+     *       {@code Duration.ofSeconds(ttlSeconds)} süresiyle yazılır.</li>
+     *   <li>{@code RedisException} kasıtlı olarak yutulmaz; çağıran Saga/Transaction katmanı
+     *       DB ile Redis arasında kilit süresi sapması (split-brain) oluşmadan işlemi güvenli biçimde keser.</li>
+     * </ol>
+     *
+     * @param seatId     Redis hold anahtarı uzatılacak koltuğun UUID'si
+     * @param userId     kilidin sahibi olan kullanıcının UUID'si
+     * @param ttlSeconds yeni TTL süresi (saniye, {@code > 0})
+     */
+    @Override
+    public void extendHoldKey(UUID seatId, UUID userId, long ttlSeconds) {
+        if (seatId == null) {
+            throw new BaseException(MessageType.INVALID_LOCK_PARAMETER, "Seat ID cannot be null");
+        }
+        if (userId == null) {
+            throw new BaseException(MessageType.INVALID_LOCK_PARAMETER, "User ID cannot be null");
+        }
+        if (ttlSeconds <= 0) {
+            throw new BaseException(MessageType.INVALID_LOCK_PARAMETER, "TTL seconds must be greater than zero");
+        }
+
+        // Fail-Closed: RedisException yakalanmaz; DB kilit uzatması ile Redis TTL senkronizasyonu garanti edilir.
+        RBucket<String> holdBucket = redissonClient.getBucket(HOLD_PREFIX + seatId);
+        holdBucket.set(userId.toString(), Duration.ofSeconds(ttlSeconds));
+        log.debug("Extended Redis hold key for seat id=[{}], user id=[{}], ttlSeconds=[{}]",
+                seatId, userId, ttlSeconds);
+    }
+
+    /**
      * Zaman aşımına uğramış geçici kilitleri zaman ve sayfa sınırlı batch'ler halinde sorgulayıp
      * AVAILABLE durumuna geri döndürür.
      *

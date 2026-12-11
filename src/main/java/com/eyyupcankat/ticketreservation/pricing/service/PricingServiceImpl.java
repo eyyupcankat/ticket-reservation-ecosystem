@@ -33,6 +33,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class PricingServiceImpl implements PricingService {
 
+    // Strateji eşik değerleri: DemandSurgePricingStrategy (> %80 doluluk) ve EarlyBirdPricingStrategy (> 30 gün) ile birebir hizalıdır.
+    private static final double DEMAND_SURGE_OCCUPANCY_THRESHOLD = 0.80;
+    private static final long EARLY_BIRD_THRESHOLD_DAYS = 30L;
+
     private final PricingStrategyFactory pricingStrategyFactory;
     private final SeatRepository seatRepository;
     private final EventRepository eventRepository;
@@ -61,6 +65,47 @@ public class PricingServiceImpl implements PricingService {
     @Override
     @Transactional(readOnly = true)
     public BigDecimal calculateSeatPrice(UUID seatId, PricingStrategyType strategyType, LocalDateTime purchaseTime) {
+        PricingContext context = buildPricingContext(seatId, purchaseTime);
+        return calculatePrice(context, strategyType);
+    }
+
+    /**
+     * Verilen koltuk için veritabanındaki güncel doluluk ve etkinlik tarihi bilgilerini okuyarak
+     * en uygun fiyatlandırma stratejisini sunucu tarafında otomatik belirler ve nihai fiyatı hesaplar.
+     *
+     * <p><b>İş Akışı ve Hata Yönetimi:</b>
+     * <ol>
+     *   <li>{@code seatId} null ise fail-secure olarak {@link MessageType#DATA_INTEGRITY_VIOLATION} fırlatılır.</li>
+     *   <li>Koltuk ve bağlı etkinlik veritabanından sorgulanır; bulunamazsa ilgili {@code NOT_FOUND} istisnası fırlatılır.</li>
+     *   <li>Doluluk oranı {@code (SOLD + LOCKED) / TOTAL} formülü ile hesaplanarak {@link PricingContext} oluşturulur.</li>
+     *   <li>Doluluk {@code > 0.80} ise {@link PricingStrategyType#DEMAND_SURGE}, değilse ve kalan gün
+     *       {@code > 30} ise {@link PricingStrategyType#EARLY_BIRD}, aksi durumda {@link PricingStrategyType#STANDARD} seçilir.</li>
+     *   <li>Seçilen strateji {@link PricingStrategyFactory} üzerinden çalıştırılarak nihai tutar döndürülür.</li>
+     * </ol>
+     *
+     * @param seatId dinamik fiyatı hesaplanacak koltuğun UUID kimliği
+     * @return sunucu tarafında hesaplanan nihai koltuk fiyatı (BigDecimal, scale 2)
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal calculateDynamicSeatPrice(UUID seatId) {
+        PricingContext context = buildPricingContext(seatId, LocalDateTime.now());
+        PricingStrategyType selectedStrategy = resolveDynamicStrategyType(context);
+
+        log.debug("Auto-selected pricing strategy [{}] for seatId=[{}], occupancy=[{}%], daysUntilEvent=[{}]",
+                selectedStrategy, seatId, context.getNormalizedOccupancyRate() * 100, context.getDaysUntilEvent());
+
+        return calculatePrice(context, selectedStrategy);
+    }
+
+    /**
+     * Koltuk ve etkinlik veritabanı kayıtlarından fiyatlandırma bağlamını ({@link PricingContext}) üretir.
+     *
+     * @param seatId       fiyatı hesaplanacak koltuğun UUID kimliği
+     * @param purchaseTime satın alma zaman damgası (null ise {@link LocalDateTime#now()} kullanılır)
+     * @return doğrulanmaya hazır fiyatlandırma bağlamı
+     */
+    private PricingContext buildPricingContext(UUID seatId, LocalDateTime purchaseTime) {
         if (seatId == null) {
             throw new BaseException(MessageType.DATA_INTEGRITY_VIOLATION, "Seat ID cannot be null for price calculation");
         }
@@ -89,7 +134,25 @@ public class PricingServiceImpl implements PricingService {
         log.debug("Building pricing context for seatId=[{}], eventId=[{}]: basePrice=[{}], occupancy=[{}%], daysUntilEvent=[{}]",
                 seatId, event.getId(), seat.getPrice(), occupancyRate * 100, context.getDaysUntilEvent());
 
-        return calculatePrice(context, strategyType);
+        return context;
+    }
+
+    /**
+     * Bağlam metriklerine göre uygulanacak dinamik fiyatlandırma stratejisini belirler.
+     * Yüksek talep (DEMAND_SURGE) kuralı erken rezervasyon (EARLY_BIRD) kuralından önceliklidir;
+     * böylece hızlı dolan etkinliklerde indirim uygulanması önlenir.
+     *
+     * @param context salon doluluk ve etkinlik tarihi bağlamı
+     * @return seçilen fiyatlandırma stratejisi türü
+     */
+    private PricingStrategyType resolveDynamicStrategyType(PricingContext context) {
+        if (context.getNormalizedOccupancyRate() > DEMAND_SURGE_OCCUPANCY_THRESHOLD) {
+            return PricingStrategyType.DEMAND_SURGE;
+        }
+        if (context.getDaysUntilEvent() > EARLY_BIRD_THRESHOLD_DAYS) {
+            return PricingStrategyType.EARLY_BIRD;
+        }
+        return PricingStrategyType.STANDARD;
     }
 }
 

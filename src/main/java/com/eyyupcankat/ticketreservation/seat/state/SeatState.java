@@ -52,6 +52,22 @@ public interface SeatState {
     void unblock(Seat seat);
 
     /**
+     * Satılmış ({@link SeatStatus#SOLD}) bir koltuğu kontrollü bilet iade süreci (Refund Choreography)
+     * kapsamında serbest bırakarak tekrar satışa uygun ({@link SeatStatus#AVAILABLE}) duruma geçirir.
+     *
+     * <p><b>Mimarideki Rolü ve Akış:</b>
+     * <ul>
+     *   <li>Yalnızca {@link SoldSeatState} bu geçişe izin verir ({@code SOLD -> AVAILABLE}).</li>
+     *   <li>Diğer tüm durumlarda ({@code AVAILABLE}, {@code LOCKED}, {@code BLOCKED}) fail-secure
+     *       olarak {@link com.eyyupcankat.ticketreservation.common.exception.MessageType#INVALID_SEAT_STATE_TRANSITION}
+     *       fırlatılarak hatalı/yetkisiz durum geçişi engellenir.</li>
+     * </ul>
+     *
+     * @param seat iade nedeniyle serbest bırakılacak koltuk entity nesnesi
+     */
+    void releaseForRefund(Seat seat);
+
+    /**
      * Bu durum nesnesinin temsil ettiği {@link SeatStatus} enum karşılığını döner.
      *
      * @return koltuk durum enum değeri

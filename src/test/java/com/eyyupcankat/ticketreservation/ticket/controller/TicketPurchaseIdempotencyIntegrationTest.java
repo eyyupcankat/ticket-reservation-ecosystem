@@ -97,6 +97,7 @@ class TicketPurchaseIdempotencyIntegrationTest {
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
+                .subMerchantKey("sub-merchant-idem-" + suffix)
                 .build());
 
         customer = userRepository.save(User.builder()
@@ -177,6 +178,7 @@ class TicketPurchaseIdempotencyIntegrationTest {
                 .userId(customer.getId())
                 .seatId(seat.getId())
                 .eventId(event.getId())
+                .cardToken("tok_test_card_123")
                 .build();
         String payloadJson = objectMapper.writeValueAsString(requestDto);
 
@@ -214,9 +216,9 @@ class TicketPurchaseIdempotencyIntegrationTest {
         redisKeysToClean.add("idempotency:" + otherCustomer.getEmail() + ":POST:/api/v1/tickets:" + sharedKey);
 
         TicketPurchaseRequestDto req1 = TicketPurchaseRequestDto.builder()
-                .userId(customer.getId()).seatId(seat.getId()).eventId(event.getId()).build();
+                .userId(customer.getId()).seatId(seat.getId()).eventId(event.getId()).cardToken("tok_test_card_123").build();
         TicketPurchaseRequestDto req2 = TicketPurchaseRequestDto.builder()
-                .userId(otherCustomer.getId()).seatId(otherSeat.getId()).eventId(event.getId()).build();
+                .userId(otherCustomer.getId()).seatId(otherSeat.getId()).eventId(event.getId()).cardToken("tok_test_card_456").build();
 
         MvcResult res1 = mockMvc.perform(post("/api/v1/tickets")
                         .with(user(customer.getEmail()).roles("USER"))
@@ -243,7 +245,7 @@ class TicketPurchaseIdempotencyIntegrationTest {
     @DisplayName("Idempotency-Key başlığı gönderilmezse 400 Bad Request (1017) döner")
     void purchaseTicket_WhenIdempotencyKeyMissing_ShouldReturn400() throws Exception {
         TicketPurchaseRequestDto req = TicketPurchaseRequestDto.builder()
-                .userId(customer.getId()).seatId(seat.getId()).eventId(event.getId()).build();
+                .userId(customer.getId()).seatId(seat.getId()).eventId(event.getId()).cardToken("tok_test_card_123").build();
 
         mockMvc.perform(post("/api/v1/tickets")
                         .with(user(customer.getEmail()).roles("USER"))

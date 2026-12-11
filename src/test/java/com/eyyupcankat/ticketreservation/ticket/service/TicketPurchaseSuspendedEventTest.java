@@ -111,6 +111,7 @@ class TicketPurchaseSuspendedEventTest {
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
+                .subMerchantKey("sub-merchant-susp-" + UUID.randomUUID().toString().substring(0, 8))
                 .build();
         userRepository.save(organizer);
         userIdsToClean.add(organizer.getId());
@@ -159,6 +160,7 @@ class TicketPurchaseSuspendedEventTest {
                 .userId(customer.getId())
                 .eventId(suspendedEvent.getId())
                 .seatId(seat.getId())
+                .cardToken("tok_test_card_123")
                 .build();
 
         authenticateAs(customer);
@@ -186,6 +188,7 @@ class TicketPurchaseSuspendedEventTest {
                 .password("hash123")
                 .role(Role.ORGANIZER)
                 .isVerified(true)
+                .subMerchantKey("sub-merchant-pub-" + UUID.randomUUID().toString().substring(0, 8))
                 .build();
         userRepository.save(organizer);
         userIdsToClean.add(organizer.getId());
@@ -236,6 +239,7 @@ class TicketPurchaseSuspendedEventTest {
                 .userId(customer.getId())
                 .eventId(publishedEvent.getId())
                 .seatId(seat.getId())
+                .cardToken("tok_test_card_123")
                 .build();
 
         authenticateAs(customer);

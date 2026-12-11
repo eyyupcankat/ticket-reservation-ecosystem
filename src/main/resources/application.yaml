@@ -1,10 +1,12 @@
 spring:
+  config:
+    import: optional:file:.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:dev}
   datasource:
     url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/ticketdb?reWriteBatchedInserts=true}
     username: ${POSTGRES_USER:postgres}
-    password: ${POSTGRES_PASSWORD:postgres123}
+    password: ${POSTGRES_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   jpa:
     open-in-view: false
@@ -19,17 +21,30 @@ spring:
     baseline-on-migrate: true
     locations: classpath:db/migration
   mongodb:
-    uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+    uri: ${MONGO_URI:}
     representation:
       uuid: standard
   data:
     mongodb:
-      uri: ${MONGO_URI:mongodb://root:${MONGO_PASSWORD:mongo123}@localhost:27017/ticket_mongo?authSource=admin}
+      uri: ${MONGO_URI:}
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       timeout: 3000ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      retries: 3
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 springdoc:
   api-docs:
@@ -42,7 +57,7 @@ springdoc:
     tags-sorter: alpha
 
 jwt:
-  secret-key: ${JWT_SECRET_KEY:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+  secret-key: ${JWT_SECRET_KEY:}
   expiration-ms: ${JWT_EXPIRATION_MS:900000} # 15 dakika (900.000 ms)
   refresh-expiration-ms: ${JWT_REFRESH_EXPIRATION_MS:86400000} # 24 saat (86.400.000 ms)
 
@@ -52,5 +67,26 @@ app:
   cache:
     events-ttl-minutes: ${CACHE_EVENTS_TTL_MINUTES:5}
     venues-ttl-minutes: ${CACHE_VENUES_TTL_MINUTES:10}
+  kafka:
+    topic:
+      partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+      replicas: ${KAFKA_TOPIC_REPLICAS:1}
+  outbox:
+    batch-size: 100
+    max-retries: 5
+    send-timeout-seconds: 5
+  notification:
+    admin-email: ${NOTIFICATION_ADMIN_EMAIL:admin@ticketreservation.local}
+  seed:
+    admin-password: ${DEV_SEED_ADMIN_PASSWORD:}
+    organizer-password: ${DEV_SEED_ORGANIZER_PASSWORD:}
+
+iyzico:
+  mode: ${IYZICO_MODE:mock}
+  base-url: ${IYZICO_BASE_URL:}
+  api-key: ${IYZICO_API_KEY:}
+  secret-key: ${IYZICO_SECRET_KEY:}
+  connect-timeout-ms: ${IYZICO_CONNECT_TIMEOUT_MS:3000}
+  read-timeout-ms: ${IYZICO_READ_TIMEOUT_MS:5000}
 
 

@@ -17,6 +17,7 @@ import com.eyyupcankat.ticketreservation.event.dto.EventResponseDto;
 import com.eyyupcankat.ticketreservation.event.dto.EventUpdateRequestDto;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
 import com.eyyupcankat.ticketreservation.event.service.EventService;
+import com.eyyupcankat.ticketreservation.payment.service.SubMerchantService;
 import com.eyyupcankat.ticketreservation.report.controller.EventReportController;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportCreateRequestDto;
 import com.eyyupcankat.ticketreservation.report.dto.EventReportResponseDto;
@@ -153,6 +154,9 @@ class SecurityRbacTest {
         private UserService userService;
 
         @MockitoBean
+        private SubMerchantService subMerchantService;
+
+        @MockitoBean
         private VenueService venueService;
 
         @MockitoBean
@@ -246,6 +250,7 @@ class SecurityRbacTest {
                                 .userId(UUID.randomUUID())
                                 .seatId(UUID.randomUUID())
                                 .eventId(UUID.randomUUID())
+                                .cardToken("tok_test_card_123")
                                 .build();
 
                 mockMvc.perform(post("/api/v1/tickets")
@@ -561,6 +566,7 @@ class SecurityRbacTest {
                                 .userId(UUID.randomUUID())
                                 .seatId(UUID.randomUUID())
                                 .eventId(UUID.randomUUID())
+                                .cardToken("tok_test_card_123")
                                 .build();
 
                 TicketResponseDto responseDto = TicketResponseDto.builder()

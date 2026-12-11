@@ -2,29 +2,32 @@ package com.eyyupcankat.ticketreservation.ticket.service;
 
 import com.eyyupcankat.ticketreservation.common.exception.BaseException;
 import com.eyyupcankat.ticketreservation.common.exception.MessageType;
-import com.eyyupcankat.ticketreservation.common.lock.DistributedLockService;
 import com.eyyupcankat.ticketreservation.common.security.service.SecurityService;
 import com.eyyupcankat.ticketreservation.event.entity.Event;
 import com.eyyupcankat.ticketreservation.event.enums.EventStatus;
-import com.eyyupcankat.ticketreservation.seat.entity.Seat;
-import com.eyyupcankat.ticketreservation.seat.enums.SeatStatus;
-import com.eyyupcankat.ticketreservation.seat.repository.SeatRepository;
-import com.eyyupcankat.ticketreservation.seat.service.SeatLockService;
+import com.eyyupcankat.ticketreservation.event.repository.EventRepository;
+import com.eyyupcankat.ticketreservation.payment.enums.PayoutStatus;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketFilterRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketPurchaseRequestDto;
 import com.eyyupcankat.ticketreservation.ticket.dto.TicketResponseDto;
+import com.eyyupcankat.ticketreservation.ticket.entity.OutboxEvent;
 import com.eyyupcankat.ticketreservation.ticket.entity.Ticket;
+import com.eyyupcankat.ticketreservation.ticket.enums.OutboxEventType;
 import com.eyyupcankat.ticketreservation.ticket.enums.TicketStatus;
 import com.eyyupcankat.ticketreservation.ticket.mapper.TicketMapper;
+import com.eyyupcankat.ticketreservation.ticket.repository.OutboxEventRepository;
 import com.eyyupcankat.ticketreservation.ticket.repository.TicketRepository;
 import com.eyyupcankat.ticketreservation.user.entity.User;
 import com.eyyupcankat.ticketreservation.user.enums.Role;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -32,18 +35,14 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
@@ -66,7 +65,10 @@ class TicketServiceTest {
     private TicketRepository ticketRepository;
 
     @Mock
-    private SeatRepository seatRepository;
+    private EventRepository eventRepository;
+
+    @Mock
+    private OutboxEventRepository outboxEventRepository;
 
     @Mock
     private TicketMapper ticketMapper;
@@ -75,13 +77,10 @@ class TicketServiceTest {
     private SecurityService securityService;
 
     @Mock
-    private DistributedLockService distributedLockService;
+    private OrderSagaOrchestrator orderSagaOrchestrator;
 
-    @Mock
-    private TicketPurchaseTransactionDelegate purchaseTransactionDelegate;
-
-    @Mock
-    private SeatLockService seatLockService;
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
     @InjectMocks
     private TicketServiceImpl ticketService;
@@ -92,7 +91,6 @@ class TicketServiceTest {
     private UUID eventId;
 
     private User userEntity;
-    private Seat seatEntity;
     private Event eventEntity;
     private Ticket ticketEntity;
     private TicketResponseDto ticketResponseDto;
@@ -111,15 +109,6 @@ class TicketServiceTest {
                 .build();
         userEntity.setId(userId);
 
-        seatEntity = Seat.builder()
-                .eventId(eventId)
-                .seatCode("VIP-01")
-                .price(BigDecimal.valueOf(500.00))
-                .status(SeatStatus.AVAILABLE)
-                .version(0L)
-                .build();
-        seatEntity.setId(seatId);
-
         eventEntity = Event.builder()
                 .userId(UUID.randomUUID())
                 .name("Summer Festival")
@@ -136,7 +125,10 @@ class TicketServiceTest {
                 .eventId(eventId)
                 .purchasePrice(BigDecimal.valueOf(500.00))
                 .qrCodeHash(UUID.randomUUID().toString())
+                .paymentTransId("pay-trans-500")
+                .paymentItemTransId("pay-item-500")
                 .status(TicketStatus.COMPLETED)
+                .payoutStatus(PayoutStatus.HELD)
                 .build();
         ticketEntity.setId(ticketId);
         ticketEntity.setCreatedAt(LocalDateTime.now());
@@ -158,50 +150,33 @@ class TicketServiceTest {
                 .userId(userId)
                 .seatId(seatId)
                 .eventId(eventId)
+                .cardToken("tok_test_card_123")
+                .currency("TRY")
                 .build();
     }
 
-    // ─── purchaseTicket (Orchestration) ───────────────────────────────────────────
+    // ─── purchaseTicket (OrderSagaOrchestrator Delegation) ────────────────────────
 
     @Test
-    @DisplayName("purchaseTicket: Dağıtık kilit altında delegate çalışır ve Redis hold key merkezi olarak temizlenir")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_ShouldExecuteUnderDistributedLockAndDeleteHoldKey() {
+    @DisplayName("purchaseTicket: 3 fazlı Saga orkestratörüne (OrderSagaOrchestrator) delege eder ve sonucu döner")
+    void purchaseTicket_ShouldDelegateToOrderSagaOrchestrator() {
         // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(true);
-        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
-        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
-                .willAnswer(invocation -> {
-                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
-                    return supplier.get();
-                });
-        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
-                .willReturn(ticketResponseDto);
+        given(orderSagaOrchestrator.purchaseTicket(purchaseRequestDto)).willReturn(ticketResponseDto);
 
         // WHEN
         TicketResponseDto result = ticketService.purchaseTicket(purchaseRequestDto);
 
         // THEN
-        assertThat(result).isNotNull();
+        assertThat(result).isSameAs(ticketResponseDto);
         assertThat(result.getStatus()).isEqualTo(TicketStatus.COMPLETED);
-        verify(distributedLockService).executeWithLock(eq("lock:seat:" + seatId), anyLong(), anyLong(), any(Supplier.class));
-        verify(purchaseTransactionDelegate).executePurchaseTransaction(purchaseRequestDto, userId, false);
-        verify(seatLockService).evictHoldKey(seatId);
+        verify(orderSagaOrchestrator).purchaseTicket(purchaseRequestDto);
     }
 
     @Test
-    @DisplayName("purchaseTicket: Delegate hata fırlattığında Redis hold key silinmez")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenDelegateThrows_ShouldNotDeleteHoldKey() {
+    @DisplayName("purchaseTicket: Saga orkestratörü hata fırlattığında fail-secure olarak istisnayı aynen yukarı iletir")
+    void purchaseTicket_WhenOrchestratorThrows_ShouldPropagateException() {
         // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(true);
-        given(securityService.getAuthenticatedUser()).willReturn(userEntity);
-        given(distributedLockService.executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class)))
-                .willAnswer(invocation -> {
-                    Supplier<TicketResponseDto> supplier = invocation.getArgument(3);
-                    return supplier.get();
-                });
-        given(purchaseTransactionDelegate.executePurchaseTransaction(purchaseRequestDto, userId, false))
+        given(orderSagaOrchestrator.purchaseTicket(purchaseRequestDto))
                 .willThrow(new BaseException(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE, "VIP-01", "AVAILABLE"));
 
         // WHEN + THEN
@@ -210,43 +185,7 @@ class TicketServiceTest {
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
                         .isEqualTo(MessageType.SEAT_NOT_LOCKED_FOR_PURCHASE));
 
-        verify(seatLockService, never()).evictHoldKey(any());
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: seatId null olduğunda dağıtık kilit açılmadan INVALID_LOCK_PARAMETER fırlatılır")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenSeatIdNull_ShouldThrowInvalidLockParameter() {
-        // GIVEN
-        TicketPurchaseRequestDto invalidRequest = TicketPurchaseRequestDto.builder()
-                .userId(userId)
-                .seatId(null)
-                .eventId(eventId)
-                .build();
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(invalidRequest))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.INVALID_LOCK_PARAMETER));
-
-        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
-    }
-
-    @Test
-    @DisplayName("purchaseTicket: Veritabanında olmayan seatId için dağıtık kilit açılmadan SEAT_NOT_FOUND fırlatılır")
-    @SuppressWarnings("unchecked")
-    void purchaseTicket_WhenSeatDoesNotExist_ShouldThrowSeatNotFoundWithoutLocking() {
-        // GIVEN
-        given(seatRepository.existsById(seatId)).willReturn(false);
-
-        // WHEN + THEN
-        assertThatThrownBy(() -> ticketService.purchaseTicket(purchaseRequestDto))
-                .isInstanceOf(BaseException.class)
-                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.SEAT_NOT_FOUND));
-
-        verify(distributedLockService, never()).executeWithLock(anyString(), anyLong(), anyLong(), any(Supplier.class));
+        verify(orderSagaOrchestrator).purchaseTicket(purchaseRequestDto);
     }
 
     // ─── getTicketById ────────────────────────────────────────────────────────────
@@ -282,12 +221,14 @@ class TicketServiceTest {
     // ─── initiateRefund ───────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("initiateRefund: COMPLETED bilet başarıyla REFUND_PENDING statüsüne geçer")
-    void initiateRefund_WhenTicketIsCompleted_ShouldSetRefundPendingStatus() {
+    @DisplayName("initiateRefund: COMPLETED + HELD bilet ve gelecekteki PUBLISHED etkinlik için REFUND_PENDING ve OutboxEvent kaydedilir")
+    void initiateRefund_WhenTicketIsCompleted_ShouldSetRefundPendingAndSaveOutbox() {
         // GIVEN
         ticketEntity.setStatus(TicketStatus.COMPLETED);
+        ticketEntity.setPayoutStatus(PayoutStatus.HELD);
         given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
-        given(ticketMapper.toResponseDto(any())).willReturn(
+        given(eventRepository.findById(eventId)).willReturn(Optional.of(eventEntity));
+        given(ticketMapper.toResponseDto(ticketEntity)).willReturn(
                 TicketResponseDto.builder().id(ticketId).status(TicketStatus.REFUND_PENDING).build()
         );
 
@@ -296,36 +237,33 @@ class TicketServiceTest {
 
         // THEN
         assertThat(result.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
-        // JPA Dirty Checking: Entity içinde status değişmiş mi?
         assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.REFUND_PENDING);
-        verify(seatLockService, never()).evictHoldKey(any());
+        verify(ticketRepository).save(ticketEntity);
+
+        ArgumentCaptor<OutboxEvent> outboxCaptor = ArgumentCaptor.forClass(OutboxEvent.class);
+        verify(outboxEventRepository).save(outboxCaptor.capture());
+        assertThat(outboxCaptor.getValue().getEventType()).isEqualTo(OutboxEventType.TICKET_REFUND_REQUESTED);
+        assertThat(outboxCaptor.getValue().getAggregateId()).isEqualTo(ticketId);
     }
 
     @Test
-    @DisplayName("initiateRefund: PENDING bilet CANCELLED statüsüne geçer, bağlı koltuk AVAILABLE yapılır ve Redis hold key temizlenir")
-    void initiateRefund_WhenTicketIsPending_ShouldCancelTicketAndUnlockSeat() {
-        // GIVEN
+    @DisplayName("initiateRefund: PENDING bilet için legacy iptal yerine TICKET_NOT_ELIGIBLE_FOR_REFUND (409) fırlatılır")
+    void initiateRefund_WhenTicketIsPending_ShouldThrowTicketNotEligibleForRefund() {
+        // GIVEN: PENDING biletler Stage 6.5a Saga & StalePendingTicketScheduler tarafından yönetilir
         ticketEntity.setStatus(TicketStatus.PENDING);
-        seatEntity.setStatus(SeatStatus.LOCKED);
-
         given(ticketRepository.findById(ticketId)).willReturn(Optional.of(ticketEntity));
-        given(seatRepository.findById(seatId)).willReturn(Optional.of(seatEntity));
-        given(ticketMapper.toResponseDto(any())).willReturn(
-                TicketResponseDto.builder().id(ticketId).status(TicketStatus.CANCELLED).build()
-        );
 
-        // WHEN
-        TicketResponseDto result = ticketService.initiateRefund(ticketId);
+        // WHEN + THEN
+        assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
+                .isInstanceOf(BaseException.class)
+                .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
+                        .isEqualTo(MessageType.TICKET_NOT_ELIGIBLE_FOR_REFUND));
 
-        // THEN
-        assertThat(result.getStatus()).isEqualTo(TicketStatus.CANCELLED);
-        assertThat(ticketEntity.getStatus()).isEqualTo(TicketStatus.CANCELLED);
-        assertThat(seatEntity.getStatus()).isEqualTo(SeatStatus.AVAILABLE);
-        verify(seatLockService).evictHoldKey(seatId);
+        verify(outboxEventRepository, never()).save(any());
     }
 
     @Test
-    @DisplayName("initiateRefund: COMPLETED veya PENDING olmayan bilet için PAYMENT_FAILED fırlatılır")
+    @DisplayName("initiateRefund: COMPLETED olmayan (REFUNDED) bilet için TICKET_NOT_ELIGIBLE_FOR_REFUND fırlatılır")
     void initiateRefund_WhenTicketIsAlreadyRefunded_ShouldThrowBaseException() {
         // GIVEN: Bilet zaten REFUNDED durumunda
         ticketEntity.setStatus(TicketStatus.REFUNDED);
@@ -335,7 +273,9 @@ class TicketServiceTest {
         assertThatThrownBy(() -> ticketService.initiateRefund(ticketId))
                 .isInstanceOf(BaseException.class)
                 .satisfies(ex -> assertThat(((BaseException) ex).getMessageType())
-                        .isEqualTo(MessageType.PAYMENT_FAILED));
+                        .isEqualTo(MessageType.TICKET_NOT_ELIGIBLE_FOR_REFUND));
+
+        verify(outboxEventRepository, never()).save(any());
     }
 
     @Test

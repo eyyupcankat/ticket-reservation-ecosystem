@@ -75,6 +75,28 @@ public interface SeatLockService {
     void evictHoldKey(UUID seatId);
 
     /**
+     * Belirtilen koltuğa ait Redis geçici kilit anahtarının ({@code hold:seat:{seatId}}) süresini (TTL)
+     * kullanıcı kimliği ile güncelleyerek uzatır.
+     *
+     * <p><b>Mimarideki Rolü ve Neden Var?</b>
+     * <ul>
+     *   <li><b>Satın Alma Saga'sı Faz 1 Tolerans Uzatması:</b> Kullanıcının koltuk kilidinin bitmesine
+     *       2 dakikadan az süre kaldığında ödeme çağrısı (Faz 2) sürerken kilidin erken düşmesini ve
+     *       başka bir kullanıcının koltuğu devralmasını önlemek için DB {@code lockExpiresAt} uzatmasıyla
+     *       senkron şekilde Redis TTL süresini de uzatır.</li>
+     *   <li><b>Fail-Closed (Güvenli Hata) Stratejisi:</b> Geçersiz parametrelerde {@code BaseException},
+     *       Redis kesintilerinde {@code RedisException} yutulmadan yukarı fırlatılır.</li>
+     * </ul>
+     *
+     * @param seatId     Redis hold anahtarı uzatılacak koltuğun UUID'si
+     * @param userId     kilidin sahibi olan kullanıcının UUID'si
+     * @param ttlSeconds yeni yaşam süresi (saniye cinsinden, pozitif olmalı)
+     * @throws com.eyyupcankat.ticketreservation.common.exception.BaseException parametreler null veya {@code ttlSeconds <= 0} ise
+     * @throws org.redisson.client.RedisException Redis yazma işlemi başarısız olursa (Fail-Closed)
+     */
+    void extendHoldKey(UUID seatId, UUID userId, long ttlSeconds);
+
+    /**
      * Süresi dolmuş geçici kilitleri sayfalı batch'ler halinde sorgulayıp AVAILABLE durumuna geri döndürür.
      * {@link com.eyyupcankat.ticketreservation.seat.scheduler.SeatLockExpirationScheduler} tarafından
      * periyodik olarak çağrılır.
